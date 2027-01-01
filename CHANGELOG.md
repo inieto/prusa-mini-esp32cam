@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Changed
+- Snapshots and camera info go through the Prusa Camera Service
+  (`camera-service.prusa3d.com/v1`), which replaces the deprecated `connect.prusa3d.com/c/*` API
+  (ADR-0018). Token and fingerprint stay the same. A custom *Server* set in 1.1.0 or earlier is
+  not carried over.
+- The camera name set in PrusaConnect is kept instead of being overwritten with the network name.
+- HTTP 429 (too many uploads per minute) is reported as a server error to wait out, not as a
+  rejected request.
+
 ### Pending
 - 48 h soak against PrusaConnect on hardware.
 - Hardware validation of web OTA, SD timelapse, PrusaLink, MQTT, GPIO12 factory reset, QXGA and

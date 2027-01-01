@@ -67,6 +67,8 @@ struct FakeConnect : core::ConnectApi {
     upload_results.pop_front();
     return std::unexpected(e);
   }
+  core::Result<std::string> remote_info = std::string("{}");  // answer to get_info
+  core::Result<std::string> get_info() override { return remote_info; }
   core::Result<std::string> put_info(std::string_view json) override {
     info_bodies.emplace_back(json);
     if (info_results.empty()) return std::string("{}");

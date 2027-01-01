@@ -32,7 +32,7 @@ state = {
         "sharpness": 0, "denoise": 0, "wb_mode": 0, "supports_sharpness": True,
         "sensor": "OV3660", "max_resolution": "qxga", "max_zoom_pct": 256,  # read-only
     },
-    "connect": {"token_set": True, "hostname": "connect.prusa3d.com",
+    "connect": {"token_set": True, "hostname": "camera-service.prusa3d.com",
                 "fingerprint": "MjQ4MTc5MTgzMTY4NjkxMzIgMDA6MDA6MDA6MDA6MDA6MDA="},
     "network": {"ssid": "nietogiardinieri", "password_set": True, "hostname": "prusa-esp32cam",
                 "tx_power_dbm": 20},

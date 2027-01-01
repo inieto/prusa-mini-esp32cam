@@ -106,7 +106,9 @@ core::Result<void> SettingsStore::save_wifi(const WifiCredentials& w) {
 ConnectCredentials SettingsStore::load_connect() const {
   Nvs nvs("connect", NVS_READONLY);
   ConnectCredentials c;
-  c.host = nvs.str("host", c.host);
+  // "host" holds the server of firmware <= 1.1.0, which speaks another protocol (ADR-0018). It is
+  // left untouched so that an OTA rollback to those versions keeps uploading.
+  c.host = nvs.str("svc_host", c.host);
   c.token = nvs.str("token");
   c.fingerprint = nvs.str("fprint");
   return c;
@@ -114,7 +116,7 @@ ConnectCredentials SettingsStore::load_connect() const {
 
 core::Result<void> SettingsStore::save_connect(const ConnectCredentials& c) {
   Nvs nvs("connect", NVS_READWRITE);
-  nvs.set("host", c.host);
+  nvs.set("svc_host", c.host);
   nvs.set("token", c.token);
   nvs.set("fprint", c.fingerprint);
   return nvs.commit();

@@ -111,9 +111,16 @@ void SnapshotService::run_recovery(Millis now) {
 }
 
 void SnapshotService::sync_info(Millis now) {
-  const std::string body = connect::build_info_json(
-      identity_, deps_.network.current(), size_of(deps_.camera.settings().resolution));
-  const Result<std::string> response = deps_.connect.put_info(body);
+  // Read, then write: if the read fails nothing is sent, because a PUT without the user's
+  // trigger_scheme would reset it.
+  const Result<std::string> response =
+      deps_.connect.get_info()
+          .and_then([](const std::string& current) { return connect::parse_remote_config(current); })
+          .and_then([this](const connect::RemoteConfig& remote) {
+            return deps_.connect.put_info(connect::build_info_json(
+                identity_, deps_.network.current(),
+                size_of(deps_.camera.settings().resolution), remote));
+          });
 
   if (!response) {
     const Error error = response.error();

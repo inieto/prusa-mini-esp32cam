@@ -1,4 +1,5 @@
-// PrusaConnect camera API (connect.prusa3d.com/docs/cameras/openapi): pure encoding/decoding.
+// Prusa Camera Service API (camera-service.prusa3d.com/docs, ADR-0018), the way into
+// PrusaConnect: pure encoding/decoding.
 #pragma once
 
 #include <array>
@@ -13,10 +14,11 @@
 
 namespace core::connect {
 
-inline constexpr std::string_view kDefaultHost = "connect.prusa3d.com";
-inline constexpr std::string_view kSnapshotPath = "/c/snapshot";
-inline constexpr std::string_view kInfoPath = "/c/info";
+inline constexpr std::string_view kDefaultHost = "camera-service.prusa3d.com";
+inline constexpr std::string_view kSnapshotPath = "/v1/snapshot";
+inline constexpr std::string_view kInfoPath = "/v1/camera-info";
 inline constexpr size_t kTokenLength = 20;
+inline constexpr size_t kMaxSnapshotBytes = 1'000'000;  // larger uploads get 413
 
 using Mac = std::array<uint8_t, 6>;
 
@@ -41,6 +43,7 @@ struct CameraIdentity {
   std::string firmware;
   std::string_view manufacturer = "PrusaCam byClaude";
   std::string_view model = "ESP32-CAM AI Thinker (OV2640)";
+  std::string_view hardware = "ESP32-CAM AI Thinker";
 };
 
 struct NetworkSnapshot {
@@ -51,13 +54,22 @@ struct NetworkSnapshot {
   int8_t rssi = 0;
 };
 
-// Body for PUT /c/info. Never sends trigger_scheme: the user chooses it in PrusaConnect.
+// What the user may have chosen in PrusaConnect. A PUT replaces the whole config and an omitted
+// trigger_scheme falls back to THIRTY_SEC, so these must be read first and echoed untouched.
+struct RemoteConfig {
+  std::string name;
+  std::string trigger_scheme;  // raw: also schemes this firmware cannot follow
+  std::optional<int> rotation;
+};
+
+Result<RemoteConfig> parse_remote_config(std::string_view body);  // GET /v1/camera-info
+
+// Body for PUT /v1/camera-info. The service rejects unknown keys and out-of-range lengths (422).
 std::string build_info_json(const CameraIdentity& identity, const NetworkSnapshot& network,
-                            Size resolution);
+                            Size resolution, const RemoteConfig& remote);
 
 struct InfoResponse {
   std::optional<TriggerScheme> trigger_scheme;
-  std::string name;
 };
 
 Result<InfoResponse> parse_info_response(std::string_view body);

@@ -109,6 +109,22 @@ TEST_F(SnapshotServiceTest, FollowsTriggerSchemeFromPrusaConnect) {
   EXPECT_EQ(s.status().interval, 10 * kSec);
 }
 
+TEST_F(SnapshotServiceTest, InfoKeepsTheUsersTriggerScheme) {
+  connect.remote_info = std::string(R"({"config":{"trigger_scheme":"TEN_MIN"}})");
+  auto s = make();
+  run(s, kSec);
+  ASSERT_EQ(connect.info_bodies.size(), 1u);
+  EXPECT_NE(connect.info_bodies[0].find(R"("trigger_scheme":"TEN_MIN")"), std::string::npos);
+}
+
+TEST_F(SnapshotServiceTest, NothingIsWrittenWhenTheCurrentInfoCannotBeRead) {
+  connect.remote_info = std::unexpected(Error{Errc::HttpServer, 500});
+  auto s = make();
+  run(s, 5 * kMin);
+  EXPECT_TRUE(connect.info_bodies.empty()) << "a blind PUT would reset the user's interval";
+  EXPECT_GT(connect.uploads, 0u);
+}
+
 TEST_F(SnapshotServiceTest, BackendErrorsBackOffButNeverTouchWifi) {
   for (int i = 0; i < 100; ++i) connect.upload_results.push_back(Error{Errc::HttpServer, 503});
   auto s = make({.default_interval = 10 * kSec});

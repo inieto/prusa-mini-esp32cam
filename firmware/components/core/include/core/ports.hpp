@@ -29,6 +29,7 @@ struct ConnectApi {
   // Errors must be classified: Transport when no HTTP response arrived, otherwise the
   // Errc matching the status code (see classify_http_status) with the status as detail.
   virtual Result<void> upload_snapshot(const FrameRef& frame) = 0;
+  virtual Result<std::string> get_info() = 0;
   virtual Result<std::string> put_info(std::string_view json) = 0;
   virtual bool configured() const = 0;  // token and fingerprint present
 };

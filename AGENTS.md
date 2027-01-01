@@ -89,7 +89,9 @@ on your own** — ask the maintainer, and make a backup first
    neighbours control SSID strings).
 9. **PrusaConnect compatibility**: `core::connect::legacy_fingerprint()` must keep producing the
    exact v1.1.2 value (test vector in `prusa_connect_test.cpp`); changing it orphans every migrated
-   camera. Never send `trigger_scheme` in `/c/info` — the user picks it in PrusaConnect.
+   camera. The user picks `trigger_scheme` in PrusaConnect, and a `PUT /v1/camera-info` replaces the
+   whole config: only ever echo the value just read with `GET`, never send one of our own and never
+   `PUT` without a successful `GET` (ADR-0018).
 10. **Do not enable Secure Boot or Flash Encryption, and do not disable the brownout detector.**
     The first two burn eFuses irreversibly; the last one hides real power problems.
 
