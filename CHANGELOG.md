@@ -12,6 +12,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Every log line carries the local date and time with milliseconds, in the web UI and on the SD
   card. Lines from before the first synchronization after a power cut show the uptime in
   milliseconds instead.
+- `tools/ota.py`: installs a firmware image from the command line and waits until it is confirmed.
 
 ### Changed
 - SD card logs, timelapse and crash dump names and the photos' EXIF date use the configured time

@@ -253,7 +253,7 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.rfile.read(length)
             if not data or data[0] != 0xE9:  # ESP image magic
                 return self.send_json({"error": "not an ESP32 firmware image"}, HTTPStatus.BAD_REQUEST)
-            return self.send_json({"ok": True, "version": "0.2.0-mock"})
+            return self.send_json({"ok": True, "version": "0.1.0-mock"})
         if path == "coredump" and method == "GET":
             if not state["coredump"]:
                 return self.send_json({"error": "no core dump stored"}, HTTPStatus.NOT_FOUND)

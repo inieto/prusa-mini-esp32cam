@@ -44,6 +44,7 @@ then remove the jumper (or *System → Factory reset*).
 
 *System → Firmware*: upload `firmware/build/prusacam_byclaude.bin`. The new version must run a
 minute with WiFi up, otherwise the previous one comes back on the next reset.
+`tools/ota.py` does the same from the command line.
 
 ## Requirements
 

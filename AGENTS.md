@@ -32,6 +32,7 @@ test/host/                          GoogleTest suite for core (runs on macOS/Lin
 web/src/                            web UI (vanilla HTML/CSS/JS, Prusa look), packed into flash
 tools/pack_web.py                   packs web/src into the gzip bundle embedded in the firmware
 tools/mock_server.py                fake /api/v1 to develop the UI without hardware (API contract)
+tools/ota.py                        installs a build over the web API and waits for its health check
 tools/soak.py                       48 h reliability check against a real camera
 ```
 
