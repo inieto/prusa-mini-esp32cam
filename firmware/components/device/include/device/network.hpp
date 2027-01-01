@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,9 @@ class Network final : public core::NetworkInfo {
 
   void reconnect();  // drop and re-associate (recovery ladder step 2)
   void set_tx_power(uint8_t dbm);  // applies at once, no reconnect needed
+  void set_ntp_server(const std::string& server);  // (re)starts SNTP and queries it at once
+  // Uptime at the last answer from NTP in this run; empty if it has not answered yet.
+  static std::optional<core::Millis> ntp_synced_at();
   std::vector<ScanResult> scan();  // blocking, ~2-3 s
 
  private:
@@ -66,6 +70,7 @@ class Network final : public core::NetworkInfo {
   mutable std::mutex mutex_;
   std::string ip_;
   std::string ssid_;
+  std::string ntp_server_;  // lwIP keeps a pointer to it, not a copy
 };
 
 class EspSystem final : public core::SystemControl {

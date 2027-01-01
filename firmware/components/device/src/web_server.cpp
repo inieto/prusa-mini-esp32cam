@@ -14,6 +14,7 @@
 
 #include "core/settings_json.hpp"
 #include "core/storage_policy.hpp"
+#include "device/clocks.hpp"
 #include "device/diagnostics.hpp"
 #include "device/factory_reset.hpp"
 #include "device/firmware.hpp"
@@ -343,6 +344,7 @@ esp_err_t WebServer::handle_api(httpd_req_t* req, std::string_view route) {
   if ((get || put) && route == "config/storage") return storage_config(req, put);
   if ((get || put) && route == "config/printer") return printer_config(req, put);
   if ((get || put) && route == "config/mqtt") return mqtt_config(req, put);
+  if ((get || put) && route == "config/time") return time_config(req, put);
   if ((get || put) && route == "config/device") return device_config(req, put);
   if (get && route == "sd") return sd_status(req);
   if (get && route == "sd/list") return sd_list(req);
@@ -803,6 +805,52 @@ esp_err_t WebServer::mqtt_config(httpd_req_t* req, bool update) {
   cJSON_AddBoolToObject(j.get(), "password_set", !m.password.empty());
   cJSON_AddBoolToObject(j.get(), "publish_images", m.publish_images);
   cJSON_AddBoolToObject(j.get(), "connected", d_.mqtt.connected());
+  return send_json(req, "200 OK", print(j.get()));
+}
+
+esp_err_t WebServer::time_config(httpd_req_t* req, bool update) {
+  core::TimeSettings t = d_.store.load_time();
+  if (update) {
+    const auto body = read_json_body(req);
+    if (!body) return send_error(req, "415 Unsupported Media Type", "JSON body required");
+    JsonPtr j(cJSON_ParseWithLength(body->data(), body->size()));
+    if (!j || !cJSON_IsObject(j.get())) return send_error(req, "400 Bad Request", "invalid JSON");
+    bool has_server = false;
+    const std::string server = json_string(j.get(), "ntp_server", &has_server);
+    if (has_server && !core::valid_ntp_server(server)) {
+      return send_error(req, "400 Bad Request", "invalid NTP server");
+    }
+    if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(j.get(), "utc_offset_min")) {
+      if (!cJSON_IsNumber(v) || !core::valid_utc_offset(v->valueint)) {
+        return send_error(req, "400 Bad Request", "invalid time zone");
+      }
+      t.utc_offset_min = static_cast<int16_t>(v->valueint);
+    }
+    const bool server_changed = has_server && server != t.ntp_server;
+    if (has_server) t.ntp_server = server;
+    if (auto r = d_.store.save_time(t); !r) {
+      return send_error(req, "500 Internal Server Error", "could not save");
+    }
+    set_utc_offset(t.utc_offset_min);
+    if (server_changed) d_.network.set_ntp_server(t.ntp_server);
+  }
+  JsonPtr j(cJSON_CreateObject());
+  cJSON_AddStringToObject(j.get(), "ntp_server", t.ntp_server.c_str());
+  cJSON_AddNumberToObject(j.get(), "utc_offset_min", t.utc_offset_min);
+  if (const auto now = core::civil_time(unix_ms(), t.utc_offset_min)) {
+    char text[40];
+    std::snprintf(text, sizeof text, "%04u-%02u-%02u %02u:%02u:%02u", now->year, now->month,
+                  now->day, now->hour, now->minute, now->second);
+    cJSON_AddStringToObject(j.get(), "now", text);
+  } else {
+    cJSON_AddNullToObject(j.get(), "now");
+  }
+  if (const auto at = Network::ntp_synced_at()) {
+    cJSON_AddNumberToObject(j.get(), "synced_ago_s",
+                            static_cast<double>((d_.clock.now() - *at).count() / 1000));
+  } else {
+    cJSON_AddNullToObject(j.get(), "synced_ago_s");
+  }
   return send_json(req, "200 OK", print(j.get()));
 }
 

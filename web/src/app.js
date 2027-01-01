@@ -206,7 +206,7 @@ const FORMS = {
     sections: [
       ['SD card', [
         { key: 'log_to_sd', label: 'Keep logs on the card', type: 'switch',
-          hint: 'One file per day in /logs, the last 14 days are kept' },
+          hint: 'One file per day in /logs, the last 14 days are kept. Times use the zone set in System.' },
         { key: 'timelapse', label: 'Timelapse', type: 'select',
           options: [['off', 'Off'], ['always', 'Always'], ['printing', 'Only while printing (needs PrusaLink)']] },
         { key: 'timelapse_interval_s', label: 'Timelapse interval', type: 'range', min: 10, max: 600, step: 10,
@@ -562,6 +562,56 @@ function statusLedSwitch(enabled) {
   return h('label', { class: 'switch' }, input, h('span'));
 }
 
+const UTC_OFFSETS = [-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120,
+  -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630,
+  660, 720, 765, 780, 840];
+function zoneName(min) {
+  const a = Math.abs(min);
+  const mm = a % 60 ? `:${String(a % 60).padStart(2, '0')}` : '';
+  return min === 0 ? 'GMT' : `GMT${min < 0 ? '-' : '+'}${Math.floor(a / 60)}${mm}`;
+}
+
+function timeSection(values) {
+  const box = h('div');
+  const draw = (v) => {
+    const changes = {};
+    const save = h('button', { class: 'btn medium', type: 'button', text: 'Save', disabled: true });
+    const change = (key) => (value) => { changes[key] = value; save.disabled = false; };
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        draw(await api('config/time', { method: 'PUT', body: changes }));
+        toast('Saved');
+      } catch (e) {
+        if (!(e instanceof Unauthorized)) toast(`Could not save: ${e.message}`, true);
+        save.disabled = false;
+      }
+    });
+    const status = v.synced_ago_s != null ? `synchronized ${ago(v.synced_ago_s)}`
+      : v.now ? 'waiting for the server (time kept from before the reboot)' : 'waiting for the server';
+    const row = (field) => [
+      h('label', { class: 'key', for: `f-${field.key}`, text: field.label }),
+      h('div', { class: 'value' }, fieldControl(field, v, change(field.key))),
+      field.hint ? h('div', { class: 'hint', text: field.hint }) : null,
+    ];
+    box.replaceChildren(
+      h('h2', { text: 'Date and time' }),
+      h('div', { class: 'form' },
+        h('label', { class: 'key', text: 'Camera time' }),
+        h('div', { class: 'value strong', text: v.now ? `${v.now} (${zoneName(v.utc_offset_min)})` : 'not set yet' }),
+        h('label', { class: 'key', text: 'Internet time' }),
+        h('div', { class: 'value strong', text: status }),
+        row({ key: 'ntp_server', label: 'NTP server', type: 'text',
+          hint: 'pool.ntp.org picks servers near you' }),
+        row({ key: 'utc_offset_min', label: 'Time zone', type: 'select',
+          options: UTC_OFFSETS.map((min) => [min, zoneName(min)]),
+          hint: 'Used in the log, the SD card file names and the photos. Without daylight saving: change it by hand where it applies.' })),
+      h('div', { class: 'form-actions' }, save));
+  };
+  draw(values);
+  return box;
+}
+
 function apiTokenRows(isSet) {
   const shown = h('div', { class: 'value', style: 'grid-column:2;flex-direction:column;align-items:stretch;gap:.3rem' });
   const showToken = (token) => {
@@ -597,7 +647,8 @@ function apiTokenRows(isSet) {
 
 async function renderSystem() {
   const view = $('#view');
-  const [s, device, apiToken] = await Promise.all([api('status'), api('config/device'), api('api-token')]);
+  const [s, device, apiToken, time] = await Promise.all([
+    api('status'), api('config/device'), api('api-token'), api('config/time')]);
   const fw = s.firmware || {};
   const kv = (label, value) => [h('label', { class: 'key', text: label }), h('div', { class: 'value strong', text: value })];
   const logs = h('pre', { class: 'log', text: 'Loading…' });
@@ -612,6 +663,7 @@ async function renderSystem() {
       kv('WiFi', `${s.wifi.ssid} · ${s.wifi.ip} · ${s.wifi.rssi} dBm`),
       kv('Uploads OK / failed', `${s.connect.uploads_ok} / ${s.connect.uploads_failed}`),
       kv('Last error', s.connect.last_error || '—')),
+    timeSection(time),
     h('h2', { text: 'Recent reboots' }),
     h('table', { class: 'data' },
       h('thead', {}, h('tr', {}, h('th', { text: 'Reason' }), h('th', { text: 'After' }))),

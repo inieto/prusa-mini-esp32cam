@@ -7,6 +7,7 @@
 
 #include "core/camera_settings.hpp"
 #include "core/storage_policy.hpp"
+#include "core/time.hpp"
 #include "device/connect_client.hpp"
 #include "device/mqtt_bridge.hpp"
 #include "device/printer_monitor.hpp"
@@ -41,6 +42,9 @@ class SettingsStore {
 
   PrinterSettings load_printer() const;
   core::Result<void> save_printer(const PrinterSettings& printer);
+
+  core::TimeSettings load_time() const;
+  core::Result<void> save_time(const core::TimeSettings& time);
 
   core::StorageSettings load_storage() const;
   core::Result<void> save_storage(const core::StorageSettings& storage);

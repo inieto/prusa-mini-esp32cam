@@ -76,15 +76,15 @@ bool valid(const StorageSettings& s) {
 }
 
 std::optional<TimelapseTarget> TimelapsePolicy::on_frame(Millis now, const PrinterJob& printer,
-                                                         std::optional<CivilTime> utc) {
-  if (settings_.timelapse == TimelapseMode::Off || !utc) return std::nullopt;
+                                                         std::optional<CivilTime> local) {
+  if (settings_.timelapse == TimelapseMode::Off || !local) return std::nullopt;
   if (last_saved_ && now - *last_saved_ < Millis{settings_.timelapse_interval_s * 1000LL}) {
     return std::nullopt;
   }
 
   std::string folder;
   if (settings_.timelapse == TimelapseMode::Always) {
-    folder = "timelapse/" + date_string(*utc);
+    folder = "timelapse/" + date_string(*local);
   } else {
     if (printer.phase != PrinterPhase::Printing) return std::nullopt;
     if (printer.job_id != job_id_ || job_folder_.empty()) {
@@ -92,14 +92,14 @@ std::optional<TimelapseTarget> TimelapsePolicy::on_frame(Millis now, const Print
       job_id_ = printer.job_id;
       const std::string name = folder_safe(printer.file);
       char hhmm[8];
-      std::snprintf(hhmm, sizeof hhmm, "%02u%02u", utc->hour, utc->minute);
-      job_folder_ = "timelapse/" + date_string(*utc) + "_" + hhmm + (name.empty() ? "" : "_" + name);
+      std::snprintf(hhmm, sizeof hhmm, "%02u%02u", local->hour, local->minute);
+      job_folder_ = "timelapse/" + date_string(*local) + "_" + hhmm + (name.empty() ? "" : "_" + name);
     }
     folder = job_folder_;
   }
 
   char file[16];
-  std::snprintf(file, sizeof file, "%02u%02u%02u.jpg", utc->hour, utc->minute, utc->second);
+  std::snprintf(file, sizeof file, "%02u%02u%02u.jpg", local->hour, local->minute, local->second);
   last_saved_ = now;
   return TimelapseTarget{std::move(folder), file};
 }
@@ -165,8 +165,8 @@ std::optional<std::string> url_decode(std::string_view in) {
   return out;
 }
 
-std::string log_file_name(std::optional<CivilTime> utc) {
-  return utc ? date_string(*utc) + ".log" : "undated.log";
+std::string log_file_name(std::optional<CivilTime> local) {
+  return local ? date_string(*local) + ".log" : "undated.log";
 }
 
 }  // namespace core

@@ -63,6 +63,7 @@ class WebServer {
   esp_err_t storage_config(httpd_req_t* req, bool update);
   esp_err_t printer_config(httpd_req_t* req, bool update);
   esp_err_t mqtt_config(httpd_req_t* req, bool update);
+  esp_err_t time_config(httpd_req_t* req, bool update);
   esp_err_t device_config(httpd_req_t* req, bool update);
   esp_err_t sd_status(httpd_req_t* req);
   esp_err_t sd_list(httpd_req_t* req);

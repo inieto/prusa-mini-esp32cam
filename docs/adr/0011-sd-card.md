@@ -20,7 +20,8 @@ flash-voltage strap (GPIO12).
   by date, time and file name; needs PrusaLink, ADR-0012). Frames come from the regular snapshot
   schedule through a `FrameObserver` port: no extra captures, and recording continues while
   PrusaConnect is unreachable. The hand-over is a single-slot mailbox holding a `FrameRef`
-  (newest wins); frames are only saved once wall time is known, named `HHMMSS.jpg` (UTC).
+  (newest wins); frames are only saved once wall time is known, named `HHMMSS.jpg` (UTC;
+  local time since 1.2.0, in the zone set in *System*).
 - **File browser** in the API (`sd`, `sd/list`, `sd/file`, `sd/delete`): paths are decoded and
   sanitised in the core (no `..`, no absolute paths). Reads and deletes run in the HTTP task —
   FATFS serialises access per volume, and contending with a 10-second log append is harmless.

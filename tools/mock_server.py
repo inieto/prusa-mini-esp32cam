@@ -6,8 +6,10 @@ First load asks to create a user, like a fresh device.
 """
 import json
 import os
+import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,6 +45,7 @@ state = {
     "mqtt": {"uri": "mqtt://192.168.0.10:1883", "user": "ha", "password_set": True,
              "publish_images": True, "connected": True},
     "device": {"status_led": True},
+    "time": {"ntp_server": "pool.ntp.org", "utc_offset_min": -180},
     "api_token": None,
     "storage": {"log_to_sd": True, "timelapse": "printing", "timelapse_interval_s": 60},
     "sd": {  # fake card: folders are dicts, files are sizes
@@ -157,13 +160,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         if path == "logs/previous":
-            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"00:41:10 I core: upload ok\n00:41:12 E camera: capture timeout\n00:41:20 W main: watchdog\n"
+            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"2026-11-09 11:41:10.120 I (1200120) core: upload ok\n2026-11-09 11:41:12.004 E (1202004) camera: capture timeout\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             return self.wfile.write(body)
         if path == "logs":
-            body = b"00:00:01 I boot: PrusaCam byClaude 0.1.0-mock\n00:00:03 I wifi: connected\n"
+            body = b"I (1647) main: PrusaCam byClaude 0.1.0-mock\n2026-11-09 12:00:03.345 I (9120) network: connected\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
@@ -173,6 +176,12 @@ class Handler(SimpleHTTPRequestHandler):
             extra = {}
             if method == "PUT":
                 changes = self.read_json()
+                if section == "time" and not re.fullmatch(
+                        r"[A-Za-z0-9.-]{1,63}", changes.get("ntp_server", "x")):
+                    return self.send_json({"error": "invalid NTP server"}, HTTPStatus.BAD_REQUEST)
+                offset = changes.get("utc_offset_min", 0)
+                if section == "time" and not (-720 <= offset <= 840 and offset % 15 == 0):
+                    return self.send_json({"error": "invalid time zone"}, HTTPStatus.BAD_REQUEST)
                 for secret, flag in (("token", "token_set"), ("password", "password_set")):
                     if secret in changes:
                         state[section][flag] = bool(changes.pop(secret))
@@ -181,6 +190,9 @@ class Handler(SimpleHTTPRequestHandler):
                     # MOCK_SETUP_AP=1 simulates a camera without a working station.
                     extra = {"reboot_required": True,
                              "rebooting": os.environ.get("MOCK_SETUP_AP") == "1"}
+            if section == "time":
+                zone = timezone(timedelta(minutes=state["time"]["utc_offset_min"]))
+                extra = {"now": datetime.now(zone).strftime("%Y-%m-%d %H:%M:%S"), "synced_ago_s": 95}
             return self.send_json({**state[section], **extra})
         if path == "wifi/scan":
             return self.send_json([

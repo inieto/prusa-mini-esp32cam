@@ -18,6 +18,7 @@ set(CORE_SOURCES
     src/storage_policy.cpp
     src/snapshot_service.cpp
     src/status_led.cpp
+    src/time.cpp
     src/web_bundle.cpp
 )
 

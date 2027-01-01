@@ -14,6 +14,8 @@
 #include <cstring>
 
 #include "core/log_tail.hpp"
+#include "core/time.hpp"
+#include "device/clocks.hpp"
 
 namespace device {
 namespace {
@@ -35,6 +37,21 @@ core::LogTail g_rtc_tail{g_rtc_storage};
 char* g_previous_log = nullptr;
 size_t g_previous_size = 0;
 
+bool g_line_start = true;  // the WiFi library prints one line in several calls
+
+// Call with g_ring_lock held.
+void store(std::string_view text) {
+  for (char c : text) {
+    g_ring[g_head] = c;
+    if (++g_head == g_capacity) {
+      g_head = 0;
+      g_wrapped = true;
+    }
+  }
+  g_total += text.size();
+  g_rtc_tail.append(text);
+}
+
 int tee_vprintf(const char* fmt, va_list args) {
   char line[256];
   va_list copy;
@@ -42,17 +59,16 @@ int tee_vprintf(const char* fmt, va_list args) {
   int n = std::vsnprintf(line, sizeof line, fmt, copy);
   va_end(copy);
   if (n > 0 && g_ring) {
-    n = std::min<int>(n, sizeof line - 1);
-    portENTER_CRITICAL(&g_ring_lock);
-    for (int i = 0; i < n; ++i) {
-      g_ring[g_head] = line[i];
-      if (++g_head == g_capacity) {
-        g_head = 0;
-        g_wrapped = true;
-      }
+    if (n >= static_cast<int>(sizeof line)) {  // cut: keep the next line on its own
+      n = sizeof line - 1;
+      line[n - 1] = '\n';
     }
-    g_total += static_cast<uint64_t>(n);
-    g_rtc_tail.append({line, static_cast<size_t>(n)});
+    core::LogStamp buffer;
+    const std::string_view stamp = core::format_log_stamp(buffer, unix_ms(), utc_offset());
+    portENTER_CRITICAL(&g_ring_lock);
+    if (g_line_start) store(stamp);
+    store({line, static_cast<size_t>(n)});
+    g_line_start = line[n - 1] == '\n';
     portEXIT_CRITICAL(&g_ring_lock);
   }
   return g_previous ? g_previous(fmt, args) : std::vprintf(fmt, args);

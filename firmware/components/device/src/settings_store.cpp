@@ -193,6 +193,23 @@ core::Result<void> SettingsStore::save_printer(const PrinterSettings& p) {
   return nvs.commit();
 }
 
+core::TimeSettings SettingsStore::load_time() const {
+  Nvs nvs("time", NVS_READONLY);
+  core::TimeSettings t;
+  const std::string server = nvs.str("server");
+  if (core::valid_ntp_server(server)) t.ntp_server = server;
+  const int offset = std::atoi(nvs.str("offset", std::to_string(t.utc_offset_min)).c_str());
+  if (core::valid_utc_offset(offset)) t.utc_offset_min = static_cast<int16_t>(offset);
+  return t;
+}
+
+core::Result<void> SettingsStore::save_time(const core::TimeSettings& t) {
+  Nvs nvs("time", NVS_READWRITE);
+  nvs.set("server", t.ntp_server);
+  nvs.set("offset", std::to_string(t.utc_offset_min));
+  return nvs.commit();
+}
+
 core::StorageSettings SettingsStore::load_storage() const {
   Nvs nvs("storage", NVS_READONLY);
   StorageBlob blob{};

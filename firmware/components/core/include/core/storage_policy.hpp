@@ -33,7 +33,7 @@ bool valid(const StorageSettings& settings);
 
 struct TimelapseTarget {
   std::string folder;  // relative to the card root
-  std::string file;    // "HHMMSS.jpg" (UTC): sorts by time, ffmpeg can glob it
+  std::string file;    // "HHMMSS.jpg" (local time): sorts by time, ffmpeg can glob it
 };
 
 class TimelapsePolicy {
@@ -44,7 +44,7 @@ class TimelapsePolicy {
   // Decides whether a captured frame goes to the timelapse. Without wall time the frame is
   // skipped: file names would collide after a reboot.
   std::optional<TimelapseTarget> on_frame(Millis now, const PrinterJob& printer,
-                                          std::optional<CivilTime> utc);
+                                          std::optional<CivilTime> local);
 
  private:
   StorageSettings settings_;
@@ -65,6 +65,6 @@ std::string json_quote(std::string_view text);
 std::optional<std::string> url_decode(std::string_view encoded);
 
 // Log file name for a date, or "undated.log" before NTP sync.
-std::string log_file_name(std::optional<CivilTime> utc);
+std::string log_file_name(std::optional<CivilTime> local);
 
 }  // namespace core

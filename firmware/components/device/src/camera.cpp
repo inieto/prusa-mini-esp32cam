@@ -303,7 +303,7 @@ core::Result<core::FrameRef> EspCamera::capture(core::CaptureKind kind) {
   if (!fb) return core::fail(core::Errc::Timeout);
 
   const core::ExifInfo exif{.rotation = s.rotation, .model = sensor_name_,
-                            .taken_at = wall_.utc_now()};
+                            .taken_at = wall_.local_now()};
   const core::Result<size_t> written =
       core::write_jpeg_with_exif({fb->buf, fb->len}, exif, writer->buffer());
   const core::FrameInfo info{.width = static_cast<uint16_t>(fb->width),

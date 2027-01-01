@@ -34,6 +34,9 @@ constexpr uint64_t kApCloseCheckUs = 30ull * 1'000'000;
 // Below this RSSI the ESP32-CAM's PCB antenna struggles to be heard by the router.
 constexpr int kWeakRssi = -75;
 
+constexpr int64_t kNeverSynced = -1;
+std::atomic<int64_t> g_ntp_synced_ms{kNeverSynced};  // written from the lwIP task
+
 const char* reason_name(uint8_t reason) {
   switch (reason) {
     case WIFI_REASON_AUTH_EXPIRE: return "auth timeout (router did not answer: weak signal?)";
@@ -201,8 +204,24 @@ void Network::start_services(const std::string& hostname) {
     mdns_instance_name_set("PrusaCam byClaude");
     mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
   }
-  esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-  esp_netif_sntp_init(&sntp);
+}
+
+void Network::set_ntp_server(const std::string& server) {
+  esp_netif_sntp_deinit();  // before touching ntp_server_, which lwIP points to
+  ntp_server_ = server;
+  g_ntp_synced_ms = kNeverSynced;
+  esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG(ntp_server_.c_str());
+  sntp.wait_for_sync = false;
+  sntp.sync_cb = [](timeval*) { g_ntp_synced_ms = esp_timer_get_time() / 1000; };
+  if (const esp_err_t err = esp_netif_sntp_init(&sntp); err != ESP_OK) {
+    ESP_LOGE(kTag, "NTP could not start: %s", esp_err_to_name(err));
+  }
+}
+
+std::optional<core::Millis> Network::ntp_synced_at() {
+  const int64_t at = g_ntp_synced_ms;
+  if (at == kNeverSynced) return std::nullopt;
+  return core::Millis{at};
 }
 
 void Network::on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {

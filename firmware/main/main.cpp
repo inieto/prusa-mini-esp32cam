@@ -145,6 +145,8 @@ extern "C" void app_main() {
              static_cast<unsigned long>(dump->pc));
   }
   device::check_factory_reset_pin(g_system);
+  const core::TimeSettings time = g_store.load_time();
+  device::set_utc_offset(time.utc_offset_min);
   g_auth.load();
 
   device::WifiCredentials wifi = g_store.load_wifi();
@@ -154,6 +156,8 @@ extern "C" void app_main() {
   if (auto r = g_network.start(wifi, device::setup_ap_password()); !r) {
     ESP_LOGE(kTag, "network start failed (%ld)", static_cast<long>(r.error().detail));
   }
+
+  g_network.set_ntp_server(time.ntp_server);
 
   // Keep the fingerprint of the v1.1.2 registration so PrusaConnect still knows this camera.
   if (connect.fingerprint.empty()) {

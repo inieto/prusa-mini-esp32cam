@@ -6,7 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Added
+- *System → Date and time*: NTP server (default `pool.ntp.org`), time zone (default GMT-3, fixed
+  offset without daylight saving), current camera time and last synchronization.
+- Every log line carries the local date and time with milliseconds, in the web UI and on the SD
+  card. Lines from before the first synchronization after a power cut only show the uptime.
+
 ### Changed
+- SD card logs, timelapse and crash dump names and the photos' EXIF date use the configured time
+  zone instead of UTC: a new log file starts at local midnight.
 - Snapshots and camera info go through the Prusa Camera Service
   (`camera-service.prusa3d.com/v1`), which replaces the deprecated `connect.prusa3d.com/c/*` API
   (ADR-0018). Token and fingerprint stay the same. A custom *Server* set in 1.1.0 or earlier is
