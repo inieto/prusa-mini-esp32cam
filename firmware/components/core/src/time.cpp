@@ -1,6 +1,7 @@
 #include "core/time.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace core {
 namespace {
@@ -23,6 +24,13 @@ bool valid_ntp_server(std::string_view server) {
     if (!is_alnum(c) && c != '-' && c != '.') return false;
   }
   return true;
+}
+
+std::string posix_tz(int utc_offset_min) {
+  const int a = std::abs(utc_offset_min);
+  char out[40];
+  std::snprintf(out, sizeof out, "LOC%s%d:%02d", utc_offset_min > 0 ? "-" : "", a / 60, a % 60);
+  return out;
 }
 
 std::optional<CivilTime> civil_time(int64_t unix_ms, int utc_offset_min) {

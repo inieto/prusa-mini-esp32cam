@@ -12,6 +12,7 @@
 #include <memory>
 #include <new>
 
+#include "core/newest_page.hpp"
 #include "core/settings_json.hpp"
 #include "core/storage_policy.hpp"
 #include "device/clocks.hpp"
@@ -877,73 +878,69 @@ esp_err_t WebServer::sd_status(httpd_req_t* req) {
   return send_json(req, "200 OK", print(j.get()));
 }
 
-// Streams one page of a folder listing as JSON while reading the folder. Building the whole
-// list (vector + cJSON tree, all small internal-RAM allocations) exhausted internal RAM on a big
-// timelapse folder: WiFi could not allocate buffers and the connection dropped.
+// One page of a folder, newest first. Neither the folder (vector + cJSON tree exhausted internal
+// RAM on a big timelapse folder, and WiFi dropped) nor the reply is ever held whole: the page is
+// selected in PSRAM and streamed.
 esp_err_t WebServer::sd_list(httpd_req_t* req) {
   const auto path = path_param(req);
   if (!path) return send_error(req, "400 Bad Request", "invalid path");
-  size_t offset = 0;
+  std::string cursor;
   {
-    char query[512] = {}, value[12] = {};
-    if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
-        httpd_query_key_value(query, "offset", value, sizeof value) == ESP_OK) {
-      offset = std::strtoul(value, nullptr, 10);
+    // A cursor holds a file name, up to three times longer once encoded: too big for the stack.
+    const size_t length = httpd_req_get_url_query_len(req) + 1;
+    std::string query(length, '\0'), value(length, '\0');
+    if (length > 1 && httpd_req_get_url_query_str(req, query.data(), length) == ESP_OK &&
+        httpd_query_key_value(query.c_str(), "after", value.data(), length) == ESP_OK) {
+      const auto decoded = core::url_decode(value.c_str());
+      if (!decoded) return send_error(req, "400 Bad Request", "invalid cursor");
+      cursor = *decoded;
     }
   }
-  constexpr size_t kPage = 100;
 
-  struct Page {
-    httpd_req_t* req = nullptr;
-    size_t offset = 0, index = 0, sent = 0;
-    bool more = false, failed = false;
-    std::string buf;
-    void flush() {
-      if (!failed && !buf.empty()) {
-        failed = httpd_resp_send_chunk(req, buf.data(), static_cast<ssize_t>(buf.size())) != ESP_OK;
-      }
-      buf.clear();
-    }
-  } page;
-  page.req = req;
-  page.offset = offset;
-  page.buf.reserve(1200);
+  const auto free_slots = [](core::DirEntry* p) { heap_caps_free(p); };
+  const std::unique_ptr<core::DirEntry[], decltype(free_slots)> slots(
+      static_cast<core::DirEntry*>(heap_caps_malloc(
+          core::NewestPage::kMaxEntries * sizeof(core::DirEntry), MALLOC_CAP_SPIRAM)),
+      free_slots);
+  if (!slots) return send_error(req, "500 Internal Server Error", "out of memory");
+  core::NewestPage page({slots.get(), core::NewestPage::kMaxEntries}, cursor);
+  if (!page.valid()) return send_error(req, "400 Bad Request", "invalid cursor");
 
-  const auto visit = [](void* ctx, std::string_view name, bool dir, uint32_t size) {
-    auto& p = *static_cast<Page*>(ctx);
-    if (p.index++ < p.offset) return true;
-    if (p.sent == kPage) {
-      p.more = true;  // at least one entry beyond this page
-      return false;
-    }
-    char tail[48];
-    std::snprintf(tail, sizeof tail, ",\"dir\":%s,\"size\":%lu}", dir ? "true" : "false",
-                  static_cast<unsigned long>(size));
-    p.buf += p.sent++ ? ",{\"name\":" : "{\"name\":";
-    p.buf += core::json_quote(name);
-    p.buf += tail;
-    if (p.buf.size() > 1024) p.flush();
-    return !p.failed;
+  const auto visit = [](void* ctx, std::string_view name, bool dir, uint32_t size, uint32_t modified) {
+    static_cast<core::NewestPage*>(ctx)->add(name, dir, size, modified);
+    return true;
   };
-
-  httpd_resp_set_type(req, "application/json");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  page.buf = "{\"path\":" + core::json_quote(*path) + ",\"offset\":" + std::to_string(offset) +
-             ",\"entries\":[";
-  // Nothing is sent until the folder opens, so errors can still be proper JSON responses.
-  struct Probe {
-    static bool first(void*, std::string_view, bool, uint32_t) { return false; }
-  };
-  if (auto r = d_.storage.for_each_entry(*path, Probe::first, nullptr); !r) {
+  if (auto r = d_.storage.for_each_entry(*path, visit, &page); !r) {
     return r.error().code == core::Errc::NotFound ? send_error(req, "404 Not Found", "no such folder")
                                                    : send_error(req, "409 Conflict", "no SD card");
   }
-  d_.storage.for_each_entry(*path, visit, &page);
-  if (page.failed) return ESP_FAIL;
-  page.buf += "],\"more\":";
-  page.buf += page.more ? "true}" : "false}";
-  page.flush();
-  if (page.failed) return ESP_FAIL;
+
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  std::string buf;
+  buf.reserve(1600);
+  const auto flush = [&] {
+    const bool ok = httpd_resp_send_chunk(req, buf.data(), static_cast<ssize_t>(buf.size())) == ESP_OK;
+    buf.clear();
+    return ok;
+  };
+  buf = "{\"path\":" + core::json_quote(*path) + ",\"entries\":[";
+  for (size_t i = 0; i < page.size(); ++i) {
+    const core::DirEntry& e = page[i];
+    const std::string modified = core::fat_time_string(e.modified);
+    char tail[48];
+    std::snprintf(tail, sizeof tail, ",\"dir\":%s,\"size\":%lu,\"modified\":",
+                  e.dir ? "true" : "false", static_cast<unsigned long>(e.size));
+    buf += i ? ",{\"name\":" : "{\"name\":";
+    buf += core::json_quote(e.view());
+    buf += tail;
+    buf += modified.empty() ? "null" : "\"" + modified + "\"";
+    buf += '}';
+    if (buf.size() > 1024 && !flush()) return ESP_FAIL;
+  }
+  const std::string next = page.next_cursor();
+  buf += "],\"next\":" + (next.empty() ? std::string("null") : core::json_quote(next)) + "}";
+  if (!flush()) return ESP_FAIL;
   return httpd_resp_send_chunk(req, nullptr, 0);
 }
 

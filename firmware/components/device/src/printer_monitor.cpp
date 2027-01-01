@@ -43,6 +43,8 @@ void PrinterMonitor::start(const PrinterSettings& settings) {
     std::lock_guard lock(mutex_);
     settings_ = settings;
   }
+  // PrusaLink offers Digest without "qop", and every poll would log a warning about it.
+  esp_log_level_set("HTTP_AUTH", ESP_LOG_ERROR);
   // Internal RAM is scarce (TLS + WiFi): the task only exists once PrusaLink is configured.
   if (!settings.host.empty()) {
     xTaskCreatePinnedToCore(task_entry, "printer", kStack, this, 3, &task_, 1);

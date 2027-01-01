@@ -14,7 +14,7 @@ hexagonal architecture, actors and secure defaults.
 
 | Slice | Status |
 |---|---|
-| Portable core (policies, PrusaConnect/PrusaLink protocols, EXIF, FramePool, storage rules, MQTT discovery) + 90 host tests | ✅ |
+| Portable core (policies, PrusaConnect/PrusaLink protocols, EXIF, FramePool, storage rules, MQTT discovery) + 95 host tests | ✅ |
 | Camera (OV2640/OV3660 detected, up to QXGA), PrusaConnect client, WiFi/AP/mDNS/SNTP, NVS | ✅ running on hardware (board with OV3660) |
 | HTTP server: login (PBKDF2 + cookie), REST API `/api/v1`, embedded gzipped UI | ✅ running on hardware |
 | Diagnostics: RAM log, reboot history, WiFi RSSI/reasons, crash dumps over the API | ✅ builds |

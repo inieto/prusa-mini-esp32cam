@@ -36,6 +36,9 @@ struct TimeSettings {
 bool valid_utc_offset(int minutes);               // UTC-12:00 .. UTC+14:00, quarter hours
 bool valid_ntp_server(std::string_view server);  // host name or IPv4 address
 
+// POSIX TZ value for the C library, which FATFS uses to date files. Its sign is inverted.
+std::string posix_tz(int utc_offset_min);
+
 // Wall time at `unix_ms`; empty while the clock has clearly not been set.
 std::optional<CivilTime> civil_time(int64_t unix_ms, int utc_offset_min);
 

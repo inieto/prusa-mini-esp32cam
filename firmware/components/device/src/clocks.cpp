@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
 
 namespace device {
 namespace {
@@ -15,7 +17,11 @@ std::atomic<int> g_utc_offset{core::TimeSettings{}.utc_offset_min};
 
 core::Millis EspClock::now() const { return core::Millis{esp_timer_get_time() / 1000}; }
 
-void set_utc_offset(int minutes) { g_utc_offset = minutes; }
+void set_utc_offset(int minutes) {
+  g_utc_offset = minutes;
+  setenv("TZ", core::posix_tz(minutes).c_str(), 1);  // only for FATFS file dates
+  tzset();
+}
 int utc_offset() { return g_utc_offset; }
 
 int64_t unix_ms() {

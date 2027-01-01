@@ -215,6 +215,8 @@ table.data th { text-align: left; font: bold 13px var(--font); color: var(--ink-
 table.data td { border-bottom: 1px solid var(--line); padding: 8px; }
 table.data tr:nth-child(even) td { background: var(--stripe); }
 table.data tr:hover td { background: var(--line); }
+.scroll-list { position: relative; overflow-y: auto; }
+.scroll-list th { position: sticky; top: 0; background: #fff; }
 pre.log {
   background: var(--footer);
   border-radius: 5px;

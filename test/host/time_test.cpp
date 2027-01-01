@@ -43,6 +43,12 @@ TEST(Time, FindsTheUptimeInEspLogLines) {
   }
 }
 
+TEST(Time, PosixTzHasTheInvertedSign) {
+  EXPECT_EQ(posix_tz(-180), "LOC3:00");
+  EXPECT_EQ(posix_tz(330), "LOC-5:30");
+  EXPECT_EQ(posix_tz(0), "LOC0:00");
+}
+
 TEST(Time, Validation) {
   EXPECT_EQ(TimeSettings{}.utc_offset_min, -180);
   for (int ok : {-720, -180, 0, 345, 840}) EXPECT_TRUE(valid_utc_offset(ok)) << ok;

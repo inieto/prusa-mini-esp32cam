@@ -12,9 +12,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Every log line carries the local date and time with milliseconds, in the web UI and on the SD
   card. Lines from before the first synchronization after a power cut show the uptime in
   milliseconds instead.
+- *Storage*: a "Last modified" column.
 - `tools/ota.py`: installs a firmware image from the command line and waits until it is confirmed.
 
 ### Changed
+- Newest first: the log in *System*, and the SD card folders in *Storage* (sorted by the camera, so
+  it also holds across pages). `sd/list` pages with a cursor (`after`, `next`) instead of `offset`.
+- *Network* shows five scanned networks, strongest first, and the rest by scrolling.
 - SD card logs, timelapse and crash dump names and the photos' EXIF date use the configured time
   zone instead of UTC: a new log file starts at local midnight.
 - Snapshots and camera info go through the Prusa Camera Service
@@ -27,6 +31,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   rejected request.
 
 ### Fixed
+- A PrusaLink warning about "qop" no longer fills the log every 10 seconds.
 - PrusaLink never authenticated: HTTP Digest support was not compiled in. Seen on hardware.
 - A rejected PrusaLink login was reported as "printer unreachable"; it now says the user or
   password is wrong.

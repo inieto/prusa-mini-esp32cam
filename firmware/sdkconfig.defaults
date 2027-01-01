@@ -41,5 +41,6 @@ CONFIG_LWIP_TCP_WND_DEFAULT=11520
 
 # ---- HTTP server: room for session cookies ----
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
-CONFIG_HTTPD_MAX_URI_LEN=256
+# Listing a folder puts its path and a file name in the query, both percent-encoded.
+CONFIG_HTTPD_MAX_URI_LEN=512
 CONFIG_LOG_COLORS=n

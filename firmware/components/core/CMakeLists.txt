@@ -8,6 +8,7 @@ set(CORE_SOURCES
     src/frame_pool.cpp
     src/log_tail.cpp
     src/mqtt_discovery.cpp
+    src/newest_page.cpp
     src/ports.cpp
     src/prusa_connect.cpp
     src/prusalink.cpp

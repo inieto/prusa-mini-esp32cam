@@ -272,7 +272,9 @@ core::Result<void> Storage::for_each_entry(const std::string& rel, EntryVisitor 
   if (f_opendir(&dir, path.c_str()) != FR_OK) return core::fail(core::Errc::NotFound);
   FILINFO info;
   while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
-    if (!visit(ctx, info.fname, (info.fattrib & AM_DIR) != 0, static_cast<uint32_t>(info.fsize))) {
+    const uint32_t modified = uint32_t{info.fdate} << 16 | info.ftime;
+    if (!visit(ctx, info.fname, (info.fattrib & AM_DIR) != 0, static_cast<uint32_t>(info.fsize),
+               modified)) {
       break;
     }
   }
@@ -284,7 +286,7 @@ core::Result<std::vector<SdEntry>> Storage::list(const std::string& rel) const {
   std::vector<SdEntry> out;
   auto r = for_each_entry(
       rel,
-      [](void* ctx, std::string_view name, bool dir, uint32_t size) {
+      [](void* ctx, std::string_view name, bool dir, uint32_t size, uint32_t) {
         auto& v = *static_cast<std::vector<SdEntry>*>(ctx);
         v.push_back({std::string(name), dir, size});
         return v.size() < kMaxListing;

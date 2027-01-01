@@ -198,6 +198,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json([
                 {"ssid": "nietogiardinieri", "rssi": -48, "channel": 6, "auth": "WPA2"},
                 {"ssid": "<script>alert(1)</script>", "rssi": -80, "channel": 11, "auth": "WPA2"},
+                *({"ssid": f"neighbour-{i}", "rssi": -60 - i * 7 % 30, "channel": i + 1, "auth": "WPA2"}
+                  for i in range(8)),
             ])
         if path == "preview" and method == "POST":
             state["seq"] += 1  # a fresh local frame, nothing uploaded
@@ -223,13 +225,15 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "sd/list":
                 if not isinstance(node, dict):
                     return self.send_json({"error": "no such folder"}, HTTPStatus.NOT_FOUND)
-                offset = int(query.get("offset", ["0"])[0])
-                items = list(node.items())
-                page = items[offset:offset + 100]
-                return self.send_json({"path": "/".join(parts), "offset": offset,
-                                       "more": offset + 100 < len(items), "entries": [
-                    {"name": k, "dir": isinstance(v, dict), "size": 0 if isinstance(v, dict) else v}
-                    for k, v in page]})
+                # Folders first, then newest first. The cursor is opaque to clients; the camera
+                # uses the sort key of the last entry, here an index is enough.
+                start = int(query.get("after", ["0"])[0])
+                items = [{"name": k, "dir": isinstance(v, dict), "size": 0 if isinstance(v, dict) else v,
+                          "modified": f"2026-11-09 {i // 60 % 24:02}:{i % 60:02}" if k != "photo_0000.jpg" else None}
+                         for i, (k, v) in enumerate(node.items())]
+                items.sort(key=lambda e: (e["dir"], e["modified"] or "", e["name"]), reverse=True)
+                return self.send_json({"path": "/".join(parts), "entries": items[start:start + 100],
+                                       "next": str(start + 100) if start + 100 < len(items) else None})
             data = SAMPLE.read_bytes() if parts[-1].endswith(".jpg") else b"00:00:01 I mock log\n"
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if parts[-1].endswith(".jpg") else "text/plain")

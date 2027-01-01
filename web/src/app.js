@@ -342,11 +342,13 @@ async function renderForm(name) {
 
 function wifiScanner() {
   const body = h('tbody');
+  const list = h('div', { class: 'scroll-list' });
+  const found = h('p', { class: 'hint' });
   const button = h('button', { class: 'btn medium', type: 'button', text: 'Scan networks' });
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
-      const networks = await api('wifi/scan');
+      const networks = (await api('wifi/scan')).sort((a, b) => b.rssi - a.rssi);
       body.replaceChildren(...networks.map((n) => h('tr', {},
         h('td', { text: n.ssid || '(hidden)' }),
         h('td', { text: `${n.rssi} dBm` }),
@@ -355,18 +357,27 @@ function wifiScanner() {
         h('td', {}, h('button', { class: 'btn small', type: 'button', text: 'Use',
           onclick: () => { const i = $('#f-ssid'); i.value = n.ssid; i.dispatchEvent(new Event('change')); } })),
       )));
+      // Five rows in view, the rest scrolls. Measured, because rows wrap on narrow screens.
+      list.scrollTop = 0;
+      const sixth = body.children[5];
+      list.style.maxHeight = sixth ? `${sixth.offsetTop}px` : '';
+      found.textContent = `${networks.length} found, strongest signal first${sixth ? '. Scroll to see them all.' : ''}`;
     } catch (e) {
       if (!(e instanceof Unauthorized)) toast(e.message, true);
     }
     button.disabled = false;
   });
+  list.append(h('table', { class: 'data' },
+    h('thead', {}, h('tr', {}, ['SSID', 'Signal', 'Channel', 'Security', ''].map((t) => h('th', { text: t })))),
+    body));
   return h('div', {},
     h('h2', { text: 'Available networks' }),
     h('div', { class: 'form-actions' }, button),
-    h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['SSID', 'Signal', 'Channel', 'Security', ''].map((t) => h('th', { text: t })))),
-      body));
+    list, found);
 }
+
+// The camera writes its logs oldest first; here the latest lines matter most.
+const newestFirst = (log) => log.trimEnd().split('\n').reverse().join('\n');
 
 function formatBytes(n) {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -387,11 +398,11 @@ function sdBrowser() {
         return;
       }
       // One page of 100 entries at a time: the DOM stays small however big the folder is.
-      const kPage = 100;
-      let offset = 0;
-      const listing = await api(`sd/list?path=${encodeURIComponent(path)}`);
-      let entries = listing.entries;
-      let more = listing.more;
+      // The camera sorts (folders, then newest first) and gives a cursor for the next page.
+      const fetchPage = (cursor) => api(`sd/list?path=${encodeURIComponent(path)}${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`);
+      let page = await fetchPage('');
+      const before = [];  // { cursor, count } of the pages already passed
+      let cursor = '';
       const crumbs = [h('a', { href: '#storage', text: 'card', onclick: (e) => { e.preventDefault(); path = ''; load(); } })];
       let acc = '';
       for (const part of path ? path.split('/') : []) {
@@ -405,7 +416,7 @@ function sdBrowser() {
       const pager = h('div', { class: 'form-actions', style: 'gap:.5rem;align-items:center' }, prev, range, next);
       const tbody = h('tbody');
       const rows = () => {
-        entries.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+        const { entries } = page;
         tbody.replaceChildren(...(entries.length ? entries.map((e) => {
           const full = path ? `${path}/${e.name}` : e.name;
           const name = e.dir
@@ -414,36 +425,41 @@ function sdBrowser() {
           return h('tr', {},
             h('td', {}, name),
             h('td', { text: e.dir ? '—' : formatBytes(e.size) }),
+            h('td', { text: e.modified || '—' }),
             h('td', {}, confirmButton('Delete', 'Confirm', async () => {
               await action('sd/delete', { path: full }, `Deleted ${e.name}`);
               load();
             })));
-        }) : [h('tr', {}, h('td', { text: 'empty' }), h('td'), h('td'))]));
-        pager.hidden = offset === 0 && !more;
-        prev.disabled = offset === 0;
-        next.disabled = !more;
+        }) : [h('tr', {}, h('td', { text: 'empty' }), h('td'), h('td'), h('td'))]));
+        const offset = before.reduce((sum, p) => sum + p.count, 0);
+        pager.hidden = !before.length && !page.next;
+        prev.disabled = !before.length;
+        next.disabled = !page.next;
         range.textContent = entries.length ? `${offset + 1}–${offset + entries.length}` : '';
       };
-      const go = async (to) => {
+      const go = async (to, onArrival) => {
         prev.disabled = next.disabled = true;
         try {
-          const page = await api(`sd/list?path=${encodeURIComponent(path)}&offset=${to}`);
-          offset = to;
-          entries = page.entries;
-          more = page.more;
+          const arrived = await fetchPage(to);
+          onArrival();
+          page = arrived;
+          cursor = to;
         } catch (e) {
           if (!(e instanceof Unauthorized)) toast(e.message, true);
         }
         rows();
       };
-      prev.addEventListener('click', () => go(Math.max(0, offset - kPage)));
-      next.addEventListener('click', () => go(offset + kPage));
+      prev.addEventListener('click', () => go(before[before.length - 1].cursor, () => before.pop()));
+      next.addEventListener('click', () => {
+        const passed = { cursor, count: page.entries.length };
+        go(page.next, () => before.push(passed));
+      });
       rows();
       box.replaceChildren(
         h('h2', { text: 'Files' }),
         h('p', { class: 'lead' }, `${formatBytes(sd.free_bytes)} free of ${formatBytes(sd.total_bytes)} · `, ...crumbs),
         h('table', { class: 'data' },
-          h('thead', {}, h('tr', {}, ['Name', 'Size', ''].map((t) => h('th', { text: t })))),
+          h('thead', {}, h('tr', {}, ['Name', 'Size', 'Last modified', ''].map((t) => h('th', { text: t })))),
           tbody),
         pager,
         h('p', { class: 'hint', text: 'Make a video from a timelapse folder: ffmpeg -framerate 24 -pattern_type glob -i "*.jpg" timelapse.mp4' }));
@@ -688,11 +704,11 @@ async function renderSystem() {
       })),
       h('div', { class: 'hint', text: 'Forgets the web user, WiFi, PrusaConnect token and camera settings. Same as holding GPIO12 to GND for 10 s at power-on.' })),
     h('h2', { text: 'Log' }),
+    h('p', { class: 'hint', text: 'Newest first' }),
     logs,
     previousLog,
   );
-  logs.textContent = await api('logs');
-  logs.scrollTop = logs.scrollHeight;
+  logs.textContent = newestFirst(await api('logs'));
   // The last lines before the previous reboot, kept in RTC memory (lost only on power loss).
   const before = await api('logs/previous');
   const reason = (s.resets && s.resets[0] && s.resets[0].reason) || 'unknown';
@@ -703,16 +719,15 @@ async function renderSystem() {
         ? 'Empty: the camera was powered on (or reset with its button or the programmer), which clears this memory. It keeps the last lines across crashes, watchdogs and software reboots.'
         : `Empty: nothing was kept from the run that ended by: ${reason}.` }));
   } else {
-    const pre = h('pre', { class: 'log', text: before, hidden: true });
+    const pre = h('pre', { class: 'log', text: newestFirst(before), hidden: true });
     const toggle = h('button', { class: 'btn medium', type: 'button', text: 'Show log before the last reboot' });
     toggle.addEventListener('click', () => {
       pre.hidden = !pre.hidden;
       toggle.textContent = pre.hidden ? 'Show log before the last reboot' : 'Hide log before the last reboot';
-      if (!pre.hidden) pre.scrollTop = pre.scrollHeight;
     });
     previousLog.replaceChildren(
       h('h2', { text: 'Before the last reboot' }),
-      h('p', { class: 'lead', text: `Last lines of the previous run, which ended by: ${reason}` }),
+      h('p', { class: 'lead', text: `Last lines of the previous run, newest first. It ended by: ${reason}` }),
       h('div', { class: 'form-actions' }, toggle), pre);
   }
 }
