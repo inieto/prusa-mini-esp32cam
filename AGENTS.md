@@ -127,10 +127,10 @@ the PR. Superseding an ADR means a new ADR plus marking the old one *superseded 
 
 ## Current status and roadmap
 
-See `CHANGELOG.md` (`[Unreleased]` → *Pending*). The core features run on a test board (OV3660
-sensor): web UI, login, WiFi and PrusaConnect uploads. Built and host-tested but **not yet run on
-hardware**: fallback AP, factory reset, OTA/rollback, crash dumps, SD card, PrusaLink, MQTT and
-live view (ADR-0009 to ADR-0014). Next steps, in order:
+See `CHANGELOG.md` (`[Unreleased]` → *Pending*). The core features run on two boards (OV3660
+and OV2640): web UI, login, WiFi, PrusaConnect uploads, web OTA, SD logs and PrusaLink state. Built
+and host-tested but **not yet run on hardware**: fallback AP, factory reset, OTA rollback, crash
+dumps, timelapse, MQTT and live view (ADR-0009 to ADR-0014). Next steps, in order:
 1. Flash, exercise each of those on the board, and fix what breaks.
 2. 48 h soak against PrusaConnect with `tools/soak.py` (watch the minimum internal heap with
    PrusaLink + MQTT + SD enabled).

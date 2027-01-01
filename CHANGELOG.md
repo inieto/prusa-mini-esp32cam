@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Pending
+- 48 h soak against PrusaConnect on hardware.
+- Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
+  OV2640 framing.
+
+## [1.2.0] - 2027-01-01
+
 ### Added
 - *PrusaConnect → Report rotation to PrusaConnect* (off by default): sends the rotation chosen in
   *Camera* with the camera info. Switching it off removes the value.
@@ -47,11 +54,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - PrusaLink never authenticated: HTTP Digest support was not compiled in. Seen on hardware.
 - A rejected PrusaLink login was reported as "printer unreachable"; it now says the user or
   password is wrong.
-
-### Pending
-- 48 h soak against PrusaConnect on hardware.
-- Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
-  OV2640 framing.
 
 ## [1.1.0] - 2026-11-11
 
@@ -180,7 +182,8 @@ PrusaConnect uploads, SD mount verified on hardware).
 - The v1.1.2 *fingerprint* is reproduced: with the same token, PrusaConnect keeps recognising the
   migrated camera.
 
-[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/inieto/prusa-mini-esp32cam/releases/tag/v0.2.0

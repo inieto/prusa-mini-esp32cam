@@ -19,9 +19,9 @@ hexagonal architecture, actors and secure defaults.
 | HTTP server: login (PBKDF2 + cookie), REST API `/api/v1`, embedded gzipped UI | ✅ running on hardware |
 | Diagnostics: RAM log, reboot history, WiFi RSSI/reasons, crash dumps over the API | ✅ builds |
 | Fallback setup AP (ADR-0009), factory reset (GPIO12 or web) | ✅ builds, not yet tested on hardware |
-| Web OTA with health-checked rollback (ADR-0010) | ✅ builds, not yet tested on hardware |
-| SD card: daily logs with rotation, timelapse, file browser (ADR-0011) | ✅ builds, not yet tested on hardware |
-| PrusaLink: printer state, per-print timelapse, upload only while printing (ADR-0012) | ✅ builds, not yet tested on hardware |
+| Web OTA with health-checked rollback (ADR-0010) | ✅ updates run on hardware; rollback not yet tested |
+| SD card: daily logs with rotation, timelapse, file browser (ADR-0011) | ✅ logs and file browser run on hardware; timelapse not yet tested |
+| PrusaLink: printer state, per-print timelapse, upload only while printing (ADR-0012) | ✅ printer state runs on hardware; the rest not yet tested |
 | MQTT / Home Assistant discovery (ADR-0013) | ✅ builds, not yet tested on hardware |
 | MJPEG live view (ADR-0014) | ✅ builds, not yet tested on hardware |
 | 48 h soak against PrusaConnect (`tools/soak.py`) | ⏳ |
