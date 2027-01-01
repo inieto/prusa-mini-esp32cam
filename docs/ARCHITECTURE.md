@@ -94,7 +94,7 @@ tick (1 s) ──► SnapshotScheduler.due(now)? ──no──► done
 ```
 
 - The interval comes from the `trigger_scheme` the user picks **in the PrusaConnect web UI**
-  (response to `PUT /c/info`); the local value is only the default.
+  (`/v1/camera-info`, read before every write; ADR-0018); the local value is only the default.
 - `ConnectivityRecovery` decides when to escalate: *retry → reconnect WiFi → reboot*, with
   thresholds in minutes without **any** network success. A backend failure never drops WiFi by
   itself (B1). See ADR-0004.

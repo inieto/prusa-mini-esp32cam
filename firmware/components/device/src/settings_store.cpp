@@ -106,17 +106,21 @@ core::Result<void> SettingsStore::save_wifi(const WifiCredentials& w) {
 ConnectCredentials SettingsStore::load_connect() const {
   Nvs nvs("connect", NVS_READONLY);
   ConnectCredentials c;
-  c.host = nvs.str("host", c.host);
+  // "host" holds the server of firmware <= 1.1.0, which speaks another protocol (ADR-0018). It is
+  // left untouched so that an OTA rollback to those versions keeps uploading.
+  c.host = nvs.str("svc_host", c.host);
   c.token = nvs.str("token");
   c.fingerprint = nvs.str("fprint");
+  c.report_rotation = nvs.str("rotation", "0") == "1";
   return c;
 }
 
 core::Result<void> SettingsStore::save_connect(const ConnectCredentials& c) {
   Nvs nvs("connect", NVS_READWRITE);
-  nvs.set("host", c.host);
+  nvs.set("svc_host", c.host);
   nvs.set("token", c.token);
   nvs.set("fprint", c.fingerprint);
+  nvs.set("rotation", std::string(c.report_rotation ? "1" : "0"));
   return nvs.commit();
 }
 
@@ -188,6 +192,23 @@ core::Result<void> SettingsStore::save_printer(const PrinterSettings& p) {
   nvs.set("user", p.user);
   nvs.set("pass", p.password);
   nvs.set("only_print", p.upload_only_while_printing ? "1" : "0");
+  return nvs.commit();
+}
+
+core::TimeSettings SettingsStore::load_time() const {
+  Nvs nvs("time", NVS_READONLY);
+  core::TimeSettings t;
+  const std::string server = nvs.str("server");
+  if (core::valid_ntp_server(server)) t.ntp_server = server;
+  const int offset = std::atoi(nvs.str("offset", std::to_string(t.utc_offset_min)).c_str());
+  if (core::valid_utc_offset(offset)) t.utc_offset_min = static_cast<int16_t>(offset);
+  return t;
+}
+
+core::Result<void> SettingsStore::save_time(const core::TimeSettings& t) {
+  Nvs nvs("time", NVS_READWRITE);
+  nvs.set("server", t.ntp_server);
+  nvs.set("offset", std::to_string(t.utc_offset_min));
   return nvs.commit();
 }
 

@@ -145,6 +145,8 @@ extern "C" void app_main() {
              static_cast<unsigned long>(dump->pc));
   }
   device::check_factory_reset_pin(g_system);
+  const core::TimeSettings time = g_store.load_time();
+  device::set_utc_offset(time.utc_offset_min);
   g_auth.load();
 
   device::WifiCredentials wifi = g_store.load_wifi();
@@ -154,6 +156,8 @@ extern "C" void app_main() {
   if (auto r = g_network.start(wifi, device::setup_ap_password()); !r) {
     ESP_LOGE(kTag, "network start failed (%ld)", static_cast<long>(r.error().detail));
   }
+
+  g_network.set_ntp_server(time.ntp_server);
 
   // Keep the fingerprint of the v1.1.2 registration so PrusaConnect still knows this camera.
   if (connect.fingerprint.empty()) {
@@ -173,8 +177,10 @@ extern "C" void app_main() {
   static core::SnapshotService service{
       {camera, g_connect, g_network, g_system, g_clock, g_log},
       {.seed = device::hardware_random()},
-      {.name = wifi.hostname, .firmware = app->version}};
+      {.name = wifi.hostname, .firmware = app->version,
+       .model = "ESP32-CAM AI Thinker (" + camera.sensor_name() + ")"}};
 
+  service.set_report_rotation(connect.report_rotation);
   const device::PrinterSettings printer = g_store.load_printer();
   g_printer.start(printer);
   service.set_printer(&g_printer);

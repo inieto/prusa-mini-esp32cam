@@ -5,6 +5,8 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -12,8 +14,10 @@
 #include <memory>
 #include <new>
 
+#include "core/newest_page.hpp"
 #include "core/settings_json.hpp"
 #include "core/storage_policy.hpp"
+#include "device/clocks.hpp"
 #include "device/diagnostics.hpp"
 #include "device/factory_reset.hpp"
 #include "device/firmware.hpp"
@@ -343,6 +347,7 @@ esp_err_t WebServer::handle_api(httpd_req_t* req, std::string_view route) {
   if ((get || put) && route == "config/storage") return storage_config(req, put);
   if ((get || put) && route == "config/printer") return printer_config(req, put);
   if ((get || put) && route == "config/mqtt") return mqtt_config(req, put);
+  if ((get || put) && route == "config/time") return time_config(req, put);
   if ((get || put) && route == "config/device") return device_config(req, put);
   if (get && route == "sd") return sd_status(req);
   if (get && route == "sd/list") return sd_list(req);
@@ -573,17 +578,23 @@ esp_err_t WebServer::connect_config(httpd_req_t* req, bool update) {
       return send_error(req, "400 Bad Request", "the token must be 20 alphanumeric characters");
     }
     if (has_host && !is_valid_hostname(host)) return send_error(req, "400 Bad Request", "invalid server");
+    if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(j.get(), "report_rotation")) {
+      if (!cJSON_IsBool(v)) return send_error(req, "400 Bad Request", "invalid value");
+      creds.report_rotation = cJSON_IsTrue(v);
+    }
     if (has_token) creds.token = token;
     if (has_host) creds.host = host;
     if (auto r = d_.store.save_connect(creds); !r) {
       return send_error(req, "500 Internal Server Error", "could not save");
     }
     d_.connect.set_credentials(creds);
+    d_.service.set_report_rotation(creds.report_rotation);
     d_.service.request_info_sync();
   }
   JsonPtr j(cJSON_CreateObject());
   cJSON_AddStringToObject(j.get(), "hostname", creds.host.c_str());
   cJSON_AddStringToObject(j.get(), "fingerprint", creds.fingerprint.c_str());
+  cJSON_AddBoolToObject(j.get(), "report_rotation", creds.report_rotation);
   cJSON_AddBoolToObject(j.get(), "token_set", !creds.token.empty());  // never echo the token
   return send_json(req, "200 OK", print(j.get()));
 }
@@ -648,6 +659,17 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
                ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
                : send_error(req, "500 Internal Server Error", "cannot start the update");
   }
+  // Writing flash stalls both cores over and over. Camera DMA and TLS are kept out of it: an
+  // update died of an interrupt watchdog while they ran (ADR-0010). Resumes if the update fails.
+  struct Pause {
+    core::SnapshotService& service;
+    bool keep = false;
+    explicit Pause(core::SnapshotService& s) : service(s) { service.request_pause(true); }
+    ~Pause() { if (!keep) service.request_pause(false); }
+  } pause{d_.service};
+  // An upload in progress can take its whole timeout; past that, going on beats failing.
+  for (int i = 0; i < 400 && !d_.service.paused(); ++i) vTaskDelay(pdMS_TO_TICKS(50));
+  if (!d_.service.paused()) ESP_LOGW(kTag, "update: the camera task is still busy");
   constexpr size_t kChunk = 4096;
   static_assert(kChunk >= OtaWriter::kHeaderBytes);
   std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[kChunk]);
@@ -669,6 +691,11 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
       }
     }
     received += n;
+    // The log tail survives a crash, so the last of these tells how far a failed update got.
+    if (received % (256 * 1024) == 0) {
+      ESP_LOGI(kTag, "update: %u KB written", static_cast<unsigned>(received / 1024));
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));  // let the rest of the system run between sectors
   }
   const core::Result<std::string> version = ota.finish();
   if (!version) {
@@ -677,6 +704,7 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   JsonPtr j(cJSON_CreateObject());
   cJSON_AddBoolToObject(j.get(), "ok", true);
   cJSON_AddStringToObject(j.get(), "version", version->c_str());
+  pause.keep = true;
   reboot_later(d_.system, core::RebootReason::OtaApplied);
   return send_json(req, "200 OK", print(j.get()));
 }
@@ -806,6 +834,52 @@ esp_err_t WebServer::mqtt_config(httpd_req_t* req, bool update) {
   return send_json(req, "200 OK", print(j.get()));
 }
 
+esp_err_t WebServer::time_config(httpd_req_t* req, bool update) {
+  core::TimeSettings t = d_.store.load_time();
+  if (update) {
+    const auto body = read_json_body(req);
+    if (!body) return send_error(req, "415 Unsupported Media Type", "JSON body required");
+    JsonPtr j(cJSON_ParseWithLength(body->data(), body->size()));
+    if (!j || !cJSON_IsObject(j.get())) return send_error(req, "400 Bad Request", "invalid JSON");
+    bool has_server = false;
+    const std::string server = json_string(j.get(), "ntp_server", &has_server);
+    if (has_server && !core::valid_ntp_server(server)) {
+      return send_error(req, "400 Bad Request", "invalid NTP server");
+    }
+    if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(j.get(), "utc_offset_min")) {
+      if (!cJSON_IsNumber(v) || !core::valid_utc_offset(v->valueint)) {
+        return send_error(req, "400 Bad Request", "invalid time zone");
+      }
+      t.utc_offset_min = static_cast<int16_t>(v->valueint);
+    }
+    const bool server_changed = has_server && server != t.ntp_server;
+    if (has_server) t.ntp_server = server;
+    if (auto r = d_.store.save_time(t); !r) {
+      return send_error(req, "500 Internal Server Error", "could not save");
+    }
+    set_utc_offset(t.utc_offset_min);
+    if (server_changed) d_.network.set_ntp_server(t.ntp_server);
+  }
+  JsonPtr j(cJSON_CreateObject());
+  cJSON_AddStringToObject(j.get(), "ntp_server", t.ntp_server.c_str());
+  cJSON_AddNumberToObject(j.get(), "utc_offset_min", t.utc_offset_min);
+  if (const auto now = core::civil_time(unix_ms(), t.utc_offset_min)) {
+    char text[40];
+    std::snprintf(text, sizeof text, "%04u-%02u-%02u %02u:%02u:%02u", now->year, now->month,
+                  now->day, now->hour, now->minute, now->second);
+    cJSON_AddStringToObject(j.get(), "now", text);
+  } else {
+    cJSON_AddNullToObject(j.get(), "now");
+  }
+  if (const auto at = Network::ntp_synced_at()) {
+    cJSON_AddNumberToObject(j.get(), "synced_ago_s",
+                            static_cast<double>((d_.clock.now() - *at).count() / 1000));
+  } else {
+    cJSON_AddNullToObject(j.get(), "synced_ago_s");
+  }
+  return send_json(req, "200 OK", print(j.get()));
+}
+
 esp_err_t WebServer::device_config(httpd_req_t* req, bool update) {
   if (update) {
     const auto body = read_json_body(req);
@@ -829,73 +903,69 @@ esp_err_t WebServer::sd_status(httpd_req_t* req) {
   return send_json(req, "200 OK", print(j.get()));
 }
 
-// Streams one page of a folder listing as JSON while reading the folder. Building the whole
-// list (vector + cJSON tree, all small internal-RAM allocations) exhausted internal RAM on a big
-// timelapse folder: WiFi could not allocate buffers and the connection dropped.
+// One page of a folder, newest first. Neither the folder (vector + cJSON tree exhausted internal
+// RAM on a big timelapse folder, and WiFi dropped) nor the reply is ever held whole: the page is
+// selected in PSRAM and streamed.
 esp_err_t WebServer::sd_list(httpd_req_t* req) {
   const auto path = path_param(req);
   if (!path) return send_error(req, "400 Bad Request", "invalid path");
-  size_t offset = 0;
+  std::string cursor;
   {
-    char query[512] = {}, value[12] = {};
-    if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
-        httpd_query_key_value(query, "offset", value, sizeof value) == ESP_OK) {
-      offset = std::strtoul(value, nullptr, 10);
+    // A cursor holds a file name, up to three times longer once encoded: too big for the stack.
+    const size_t length = httpd_req_get_url_query_len(req) + 1;
+    std::string query(length, '\0'), value(length, '\0');
+    if (length > 1 && httpd_req_get_url_query_str(req, query.data(), length) == ESP_OK &&
+        httpd_query_key_value(query.c_str(), "after", value.data(), length) == ESP_OK) {
+      const auto decoded = core::url_decode(value.c_str());
+      if (!decoded) return send_error(req, "400 Bad Request", "invalid cursor");
+      cursor = *decoded;
     }
   }
-  constexpr size_t kPage = 100;
 
-  struct Page {
-    httpd_req_t* req = nullptr;
-    size_t offset = 0, index = 0, sent = 0;
-    bool more = false, failed = false;
-    std::string buf;
-    void flush() {
-      if (!failed && !buf.empty()) {
-        failed = httpd_resp_send_chunk(req, buf.data(), static_cast<ssize_t>(buf.size())) != ESP_OK;
-      }
-      buf.clear();
-    }
-  } page;
-  page.req = req;
-  page.offset = offset;
-  page.buf.reserve(1200);
+  const auto free_slots = [](core::DirEntry* p) { heap_caps_free(p); };
+  const std::unique_ptr<core::DirEntry[], decltype(free_slots)> slots(
+      static_cast<core::DirEntry*>(heap_caps_malloc(
+          core::NewestPage::kMaxEntries * sizeof(core::DirEntry), MALLOC_CAP_SPIRAM)),
+      free_slots);
+  if (!slots) return send_error(req, "500 Internal Server Error", "out of memory");
+  core::NewestPage page({slots.get(), core::NewestPage::kMaxEntries}, cursor);
+  if (!page.valid()) return send_error(req, "400 Bad Request", "invalid cursor");
 
-  const auto visit = [](void* ctx, std::string_view name, bool dir, uint32_t size) {
-    auto& p = *static_cast<Page*>(ctx);
-    if (p.index++ < p.offset) return true;
-    if (p.sent == kPage) {
-      p.more = true;  // at least one entry beyond this page
-      return false;
-    }
-    char tail[48];
-    std::snprintf(tail, sizeof tail, ",\"dir\":%s,\"size\":%lu}", dir ? "true" : "false",
-                  static_cast<unsigned long>(size));
-    p.buf += p.sent++ ? ",{\"name\":" : "{\"name\":";
-    p.buf += core::json_quote(name);
-    p.buf += tail;
-    if (p.buf.size() > 1024) p.flush();
-    return !p.failed;
+  const auto visit = [](void* ctx, std::string_view name, bool dir, uint32_t size, uint32_t modified) {
+    static_cast<core::NewestPage*>(ctx)->add(name, dir, size, modified);
+    return true;
   };
-
-  httpd_resp_set_type(req, "application/json");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  page.buf = "{\"path\":" + core::json_quote(*path) + ",\"offset\":" + std::to_string(offset) +
-             ",\"entries\":[";
-  // Nothing is sent until the folder opens, so errors can still be proper JSON responses.
-  struct Probe {
-    static bool first(void*, std::string_view, bool, uint32_t) { return false; }
-  };
-  if (auto r = d_.storage.for_each_entry(*path, Probe::first, nullptr); !r) {
+  if (auto r = d_.storage.for_each_entry(*path, visit, &page); !r) {
     return r.error().code == core::Errc::NotFound ? send_error(req, "404 Not Found", "no such folder")
                                                    : send_error(req, "409 Conflict", "no SD card");
   }
-  d_.storage.for_each_entry(*path, visit, &page);
-  if (page.failed) return ESP_FAIL;
-  page.buf += "],\"more\":";
-  page.buf += page.more ? "true}" : "false}";
-  page.flush();
-  if (page.failed) return ESP_FAIL;
+
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  std::string buf;
+  buf.reserve(1600);
+  const auto flush = [&] {
+    const bool ok = httpd_resp_send_chunk(req, buf.data(), static_cast<ssize_t>(buf.size())) == ESP_OK;
+    buf.clear();
+    return ok;
+  };
+  buf = "{\"path\":" + core::json_quote(*path) + ",\"entries\":[";
+  for (size_t i = 0; i < page.size(); ++i) {
+    const core::DirEntry& e = page[i];
+    const std::string modified = core::fat_time_string(e.modified);
+    char tail[48];
+    std::snprintf(tail, sizeof tail, ",\"dir\":%s,\"size\":%lu,\"modified\":",
+                  e.dir ? "true" : "false", static_cast<unsigned long>(e.size));
+    buf += i ? ",{\"name\":" : "{\"name\":";
+    buf += core::json_quote(e.view());
+    buf += tail;
+    buf += modified.empty() ? "null" : "\"" + modified + "\"";
+    buf += '}';
+    if (buf.size() > 1024 && !flush()) return ESP_FAIL;
+  }
+  const std::string next = page.next_cursor();
+  buf += "],\"next\":" + (next.empty() ? std::string("null") : core::json_quote(next)) + "}";
+  if (!flush()) return ESP_FAIL;
   return httpd_resp_send_chunk(req, nullptr, 0);
 }
 

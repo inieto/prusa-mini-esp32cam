@@ -152,6 +152,8 @@ const FORMS = {
         { key: 'fingerprint', label: 'Fingerprint', type: 'text', readonly: true },
         { key: 'hostname', label: 'Server', type: 'text',
           hint: 'The snapshot interval is chosen in PrusaConnect, in the camera settings' },
+        { key: 'report_rotation', label: 'Report rotation to PrusaConnect', type: 'switch',
+          hint: 'The photo already carries the rotation chosen in Camera. Switch this off if PrusaConnect shows it rotated twice.' },
       ]],
     ],
   },
@@ -206,7 +208,7 @@ const FORMS = {
     sections: [
       ['SD card', [
         { key: 'log_to_sd', label: 'Keep logs on the card', type: 'switch',
-          hint: 'One file per day in /logs, the last 14 days are kept' },
+          hint: 'One file per day in /logs, the last 14 days are kept. Times use the zone set in System.' },
         { key: 'timelapse', label: 'Timelapse', type: 'select',
           options: [['off', 'Off'], ['always', 'Always'], ['printing', 'Only while printing (needs PrusaLink)']] },
         { key: 'timelapse_interval_s', label: 'Timelapse interval', type: 'range', min: 10, max: 600, step: 10,
@@ -342,11 +344,13 @@ async function renderForm(name) {
 
 function wifiScanner() {
   const body = h('tbody');
+  const list = h('div', { class: 'scroll-list' });
+  const found = h('p', { class: 'hint' });
   const button = h('button', { class: 'btn medium', type: 'button', text: 'Scan networks' });
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
-      const networks = await api('wifi/scan');
+      const networks = (await api('wifi/scan')).sort((a, b) => b.rssi - a.rssi);
       body.replaceChildren(...networks.map((n) => h('tr', {},
         h('td', { text: n.ssid || '(hidden)' }),
         h('td', { text: `${n.rssi} dBm` }),
@@ -355,18 +359,27 @@ function wifiScanner() {
         h('td', {}, h('button', { class: 'btn small', type: 'button', text: 'Use',
           onclick: () => { const i = $('#f-ssid'); i.value = n.ssid; i.dispatchEvent(new Event('change')); } })),
       )));
+      // Five rows in view, the rest scrolls. Measured, because rows wrap on narrow screens.
+      list.scrollTop = 0;
+      const sixth = body.children[5];
+      list.style.maxHeight = sixth ? `${sixth.offsetTop}px` : '';
+      found.textContent = `${networks.length} found, strongest signal first${sixth ? '. Scroll to see them all.' : ''}`;
     } catch (e) {
       if (!(e instanceof Unauthorized)) toast(e.message, true);
     }
     button.disabled = false;
   });
+  list.append(h('table', { class: 'data' },
+    h('thead', {}, h('tr', {}, ['SSID', 'Signal', 'Channel', 'Security', ''].map((t) => h('th', { text: t })))),
+    body));
   return h('div', {},
     h('h2', { text: 'Available networks' }),
     h('div', { class: 'form-actions' }, button),
-    h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['SSID', 'Signal', 'Channel', 'Security', ''].map((t) => h('th', { text: t })))),
-      body));
+    list, found);
 }
+
+// The camera writes its logs oldest first; here the latest lines matter most.
+const newestFirst = (log) => log.trimEnd().split('\n').reverse().join('\n');
 
 function formatBytes(n) {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -387,11 +400,11 @@ function sdBrowser() {
         return;
       }
       // One page of 100 entries at a time: the DOM stays small however big the folder is.
-      const kPage = 100;
-      let offset = 0;
-      const listing = await api(`sd/list?path=${encodeURIComponent(path)}`);
-      let entries = listing.entries;
-      let more = listing.more;
+      // The camera sorts (folders, then newest first) and gives a cursor for the next page.
+      const fetchPage = (cursor) => api(`sd/list?path=${encodeURIComponent(path)}${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`);
+      let page = await fetchPage('');
+      const before = [];  // { cursor, count } of the pages already passed
+      let cursor = '';
       const crumbs = [h('a', { href: '#storage', text: 'card', onclick: (e) => { e.preventDefault(); path = ''; load(); } })];
       let acc = '';
       for (const part of path ? path.split('/') : []) {
@@ -405,7 +418,7 @@ function sdBrowser() {
       const pager = h('div', { class: 'form-actions', style: 'gap:.5rem;align-items:center' }, prev, range, next);
       const tbody = h('tbody');
       const rows = () => {
-        entries.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+        const { entries } = page;
         tbody.replaceChildren(...(entries.length ? entries.map((e) => {
           const full = path ? `${path}/${e.name}` : e.name;
           const name = e.dir
@@ -414,36 +427,41 @@ function sdBrowser() {
           return h('tr', {},
             h('td', {}, name),
             h('td', { text: e.dir ? '—' : formatBytes(e.size) }),
+            h('td', { text: e.modified || '—' }),
             h('td', {}, confirmButton('Delete', 'Confirm', async () => {
               await action('sd/delete', { path: full }, `Deleted ${e.name}`);
               load();
             })));
-        }) : [h('tr', {}, h('td', { text: 'empty' }), h('td'), h('td'))]));
-        pager.hidden = offset === 0 && !more;
-        prev.disabled = offset === 0;
-        next.disabled = !more;
+        }) : [h('tr', {}, h('td', { text: 'empty' }), h('td'), h('td'), h('td'))]));
+        const offset = before.reduce((sum, p) => sum + p.count, 0);
+        pager.hidden = !before.length && !page.next;
+        prev.disabled = !before.length;
+        next.disabled = !page.next;
         range.textContent = entries.length ? `${offset + 1}–${offset + entries.length}` : '';
       };
-      const go = async (to) => {
+      const go = async (to, onArrival) => {
         prev.disabled = next.disabled = true;
         try {
-          const page = await api(`sd/list?path=${encodeURIComponent(path)}&offset=${to}`);
-          offset = to;
-          entries = page.entries;
-          more = page.more;
+          const arrived = await fetchPage(to);
+          onArrival();
+          page = arrived;
+          cursor = to;
         } catch (e) {
           if (!(e instanceof Unauthorized)) toast(e.message, true);
         }
         rows();
       };
-      prev.addEventListener('click', () => go(Math.max(0, offset - kPage)));
-      next.addEventListener('click', () => go(offset + kPage));
+      prev.addEventListener('click', () => go(before[before.length - 1].cursor, () => before.pop()));
+      next.addEventListener('click', () => {
+        const passed = { cursor, count: page.entries.length };
+        go(page.next, () => before.push(passed));
+      });
       rows();
       box.replaceChildren(
         h('h2', { text: 'Files' }),
         h('p', { class: 'lead' }, `${formatBytes(sd.free_bytes)} free of ${formatBytes(sd.total_bytes)} · `, ...crumbs),
         h('table', { class: 'data' },
-          h('thead', {}, h('tr', {}, ['Name', 'Size', ''].map((t) => h('th', { text: t })))),
+          h('thead', {}, h('tr', {}, ['Name', 'Size', 'Last modified', ''].map((t) => h('th', { text: t })))),
           tbody),
         pager,
         h('p', { class: 'hint', text: 'Make a video from a timelapse folder: ffmpeg -framerate 24 -pattern_type glob -i "*.jpg" timelapse.mp4' }));
@@ -562,6 +580,56 @@ function statusLedSwitch(enabled) {
   return h('label', { class: 'switch' }, input, h('span'));
 }
 
+const UTC_OFFSETS = [-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120,
+  -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630,
+  660, 720, 765, 780, 840];
+function zoneName(min) {
+  const a = Math.abs(min);
+  const mm = a % 60 ? `:${String(a % 60).padStart(2, '0')}` : '';
+  return min === 0 ? 'GMT' : `GMT${min < 0 ? '-' : '+'}${Math.floor(a / 60)}${mm}`;
+}
+
+function timeSection(values) {
+  const box = h('div');
+  const draw = (v) => {
+    const changes = {};
+    const save = h('button', { class: 'btn medium', type: 'button', text: 'Save', disabled: true });
+    const change = (key) => (value) => { changes[key] = value; save.disabled = false; };
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        draw(await api('config/time', { method: 'PUT', body: changes }));
+        toast('Saved');
+      } catch (e) {
+        if (!(e instanceof Unauthorized)) toast(`Could not save: ${e.message}`, true);
+        save.disabled = false;
+      }
+    });
+    const status = v.synced_ago_s != null ? `synchronized ${ago(v.synced_ago_s)}`
+      : v.now ? 'waiting for the server (time kept from before the reboot)' : 'waiting for the server';
+    const row = (field) => [
+      h('label', { class: 'key', for: `f-${field.key}`, text: field.label }),
+      h('div', { class: 'value' }, fieldControl(field, v, change(field.key))),
+      field.hint ? h('div', { class: 'hint', text: field.hint }) : null,
+    ];
+    box.replaceChildren(
+      h('h2', { text: 'Date and time' }),
+      h('div', { class: 'form' },
+        h('label', { class: 'key', text: 'Camera time' }),
+        h('div', { class: 'value strong', text: v.now ? `${v.now} (${zoneName(v.utc_offset_min)})` : 'not set yet' }),
+        h('label', { class: 'key', text: 'Internet time' }),
+        h('div', { class: 'value strong', text: status }),
+        row({ key: 'ntp_server', label: 'NTP server', type: 'text',
+          hint: 'pool.ntp.org picks servers near you' }),
+        row({ key: 'utc_offset_min', label: 'Time zone', type: 'select',
+          options: UTC_OFFSETS.map((min) => [min, zoneName(min)]),
+          hint: 'Used in the log, the SD card file names and the photos. Without daylight saving: change it by hand where it applies.' })),
+      h('div', { class: 'form-actions' }, save));
+  };
+  draw(values);
+  return box;
+}
+
 function apiTokenRows(isSet) {
   const shown = h('div', { class: 'value', style: 'grid-column:2;flex-direction:column;align-items:stretch;gap:.3rem' });
   const showToken = (token) => {
@@ -597,7 +665,8 @@ function apiTokenRows(isSet) {
 
 async function renderSystem() {
   const view = $('#view');
-  const [s, device, apiToken] = await Promise.all([api('status'), api('config/device'), api('api-token')]);
+  const [s, device, apiToken, time] = await Promise.all([
+    api('status'), api('config/device'), api('api-token'), api('config/time')]);
   const fw = s.firmware || {};
   const kv = (label, value) => [h('label', { class: 'key', text: label }), h('div', { class: 'value strong', text: value })];
   const logs = h('pre', { class: 'log', text: 'Loading…' });
@@ -612,6 +681,7 @@ async function renderSystem() {
       kv('WiFi', `${s.wifi.ssid} · ${s.wifi.ip} · ${s.wifi.rssi} dBm`),
       kv('Uploads OK / failed', `${s.connect.uploads_ok} / ${s.connect.uploads_failed}`),
       kv('Last error', s.connect.last_error || '—')),
+    timeSection(time),
     h('h2', { text: 'Recent reboots' }),
     h('table', { class: 'data' },
       h('thead', {}, h('tr', {}, h('th', { text: 'Reason' }), h('th', { text: 'After' }))),
@@ -636,11 +706,11 @@ async function renderSystem() {
       })),
       h('div', { class: 'hint', text: 'Forgets the web user, WiFi, PrusaConnect token and camera settings. Same as holding GPIO12 to GND for 10 s at power-on.' })),
     h('h2', { text: 'Log' }),
+    h('p', { class: 'hint', text: 'Newest first' }),
     logs,
     previousLog,
   );
-  logs.textContent = await api('logs');
-  logs.scrollTop = logs.scrollHeight;
+  logs.textContent = newestFirst(await api('logs'));
   // The last lines before the previous reboot, kept in RTC memory (lost only on power loss).
   const before = await api('logs/previous');
   const reason = (s.resets && s.resets[0] && s.resets[0].reason) || 'unknown';
@@ -651,16 +721,15 @@ async function renderSystem() {
         ? 'Empty: the camera was powered on (or reset with its button or the programmer), which clears this memory. It keeps the last lines across crashes, watchdogs and software reboots.'
         : `Empty: nothing was kept from the run that ended by: ${reason}.` }));
   } else {
-    const pre = h('pre', { class: 'log', text: before, hidden: true });
+    const pre = h('pre', { class: 'log', text: newestFirst(before), hidden: true });
     const toggle = h('button', { class: 'btn medium', type: 'button', text: 'Show log before the last reboot' });
     toggle.addEventListener('click', () => {
       pre.hidden = !pre.hidden;
       toggle.textContent = pre.hidden ? 'Show log before the last reboot' : 'Hide log before the last reboot';
-      if (!pre.hidden) pre.scrollTop = pre.scrollHeight;
     });
     previousLog.replaceChildren(
       h('h2', { text: 'Before the last reboot' }),
-      h('p', { class: 'lead', text: `Last lines of the previous run, which ended by: ${reason}` }),
+      h('p', { class: 'lead', text: `Last lines of the previous run, newest first. It ended by: ${reason}` }),
       h('div', { class: 'form-actions' }, toggle), pre);
   }
 }

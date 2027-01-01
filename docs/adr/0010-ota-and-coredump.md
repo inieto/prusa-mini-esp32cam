@@ -15,6 +15,8 @@ flash.
   preflight, so with `SameSite=Strict` no other site can push firmware through a logged-in
   browser). The image streams into the inactive slot with sequential erase; nothing is buffered
   whole.
+- While the image is written the camera driver is stopped and nothing is uploaded (added in 1.2.0):
+  one update on hardware died of an interrupt watchdog with both running. The cause was not proven.
 - Before writing, the image header is checked: ESP32 application, **same project name**. That
   stops flashing e.g. the v1.1.2 firmware, which runs "fine" and could never roll back here.
   `esp_ota_end` verifies the SHA-256 of the whole image.

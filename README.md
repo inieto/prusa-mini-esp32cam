@@ -14,14 +14,14 @@ hexagonal architecture, actors and secure defaults.
 
 | Slice | Status |
 |---|---|
-| Portable core (policies, PrusaConnect/PrusaLink protocols, EXIF, FramePool, storage rules, MQTT discovery) + 64 host tests | ✅ |
+| Portable core (policies, PrusaConnect/PrusaLink protocols, EXIF, FramePool, storage rules, MQTT discovery) + 95 host tests | ✅ |
 | Camera (OV2640/OV3660 detected, up to QXGA), PrusaConnect client, WiFi/AP/mDNS/SNTP, NVS | ✅ running on hardware (board with OV3660) |
 | HTTP server: login (PBKDF2 + cookie), REST API `/api/v1`, embedded gzipped UI | ✅ running on hardware |
 | Diagnostics: RAM log, reboot history, WiFi RSSI/reasons, crash dumps over the API | ✅ builds |
 | Fallback setup AP (ADR-0009), factory reset (GPIO12 or web) | ✅ builds, not yet tested on hardware |
-| Web OTA with health-checked rollback (ADR-0010) | ✅ builds, not yet tested on hardware |
-| SD card: daily logs with rotation, timelapse, file browser (ADR-0011) | ✅ builds, not yet tested on hardware |
-| PrusaLink: printer state, per-print timelapse, upload only while printing (ADR-0012) | ✅ builds, not yet tested on hardware |
+| Web OTA with health-checked rollback (ADR-0010) | ✅ updates run on hardware; rollback not yet tested |
+| SD card: daily logs with rotation, timelapse, file browser (ADR-0011) | ✅ logs and file browser run on hardware; timelapse not yet tested |
+| PrusaLink: printer state, per-print timelapse, upload only while printing (ADR-0012) | ✅ printer state runs on hardware; the rest not yet tested |
 | MQTT / Home Assistant discovery (ADR-0013) | ✅ builds, not yet tested on hardware |
 | MJPEG live view (ADR-0014) | ✅ builds, not yet tested on hardware |
 | 48 h soak against PrusaConnect (`tools/soak.py`) | ⏳ |
@@ -44,6 +44,7 @@ then remove the jumper (or *System → Factory reset*).
 
 *System → Firmware*: upload `firmware/build/prusacam_byclaude.bin`. The new version must run a
 minute with WiFi up, otherwise the previous one comes back on the next reset.
+`tools/ota.py` does the same from the command line.
 
 ## Requirements
 

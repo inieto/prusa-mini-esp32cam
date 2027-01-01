@@ -20,5 +20,5 @@ boot. Survival there is undocumented and may differ per chip, so it was dropped 
 - The ring logic (`core::LogTail`) is pure and host-tested.
 
 ## Consequences
-+ A crash or watchdog leaves its last ~80 lines readable from the web, with no SD card.
++ A crash or watchdog leaves its last ~80 lines (~60 since 1.2.0, when lines got a date) readable from the web, with no SD card.
 − Not after a power cut or the reset button; 6 KB of the 8 KB RTC slow memory are used.

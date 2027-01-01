@@ -33,6 +33,8 @@ class EspCamera final : public core::CameraPort {
   core::Result<core::FrameRef> capture(core::CaptureKind kind = core::CaptureKind::Snapshot) override;
   core::Result<void> apply(const core::CameraSettings& settings) override;
   core::CameraSettings settings() const override;
+  void suspend() override;
+  core::Result<void> resume() override;
 
   // Thread-safe: queue new settings for the owning task.
   void request_settings(const core::CameraSettings& settings);

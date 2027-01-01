@@ -22,3 +22,4 @@ it. Template: [`0000-template.md`](0000-template.md).
 | [0015](0015-sensor-framing.md) | Digital zoom and pan through the sensor's windowing | accepted |
 | [0016](0016-read-only-api-token.md) | Read-only API token for integrations | accepted |
 | [0017](0017-rtc-log-tail.md) | Keep the last log lines in RTC memory across resets | accepted |
+| [0018](0018-prusa-camera-service.md) | Publish through the Prusa Camera Service | accepted |

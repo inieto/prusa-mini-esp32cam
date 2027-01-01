@@ -32,6 +32,7 @@ test/host/                          GoogleTest suite for core (runs on macOS/Lin
 web/src/                            web UI (vanilla HTML/CSS/JS, Prusa look), packed into flash
 tools/pack_web.py                   packs web/src into the gzip bundle embedded in the firmware
 tools/mock_server.py                fake /api/v1 to develop the UI without hardware (API contract)
+tools/ota.py                        installs a build over the web API and waits for its health check
 tools/soak.py                       48 h reliability check against a real camera
 ```
 
@@ -89,7 +90,10 @@ on your own** — ask the maintainer, and make a backup first
    neighbours control SSID strings).
 9. **PrusaConnect compatibility**: `core::connect::legacy_fingerprint()` must keep producing the
    exact v1.1.2 value (test vector in `prusa_connect_test.cpp`); changing it orphans every migrated
-   camera. Never send `trigger_scheme` in `/c/info` — the user picks it in PrusaConnect.
+   camera. The user picks `trigger_scheme` in PrusaConnect, and a `PUT /v1/camera-info` replaces the
+   whole config: only ever echo the value just read with `GET`, never send one of our own and never
+   `PUT` without a successful `GET` (ADR-0018). `rotation` is echoed too, unless the user switched on
+   *Report rotation*.
 10. **Do not enable Secure Boot or Flash Encryption, and do not disable the brownout detector.**
     The first two burn eFuses irreversibly; the last one hides real power problems.
 
@@ -123,10 +127,10 @@ the PR. Superseding an ADR means a new ADR plus marking the old one *superseded 
 
 ## Current status and roadmap
 
-See `CHANGELOG.md` (`[Unreleased]` → *Pending*). The core features run on a test board (OV3660
-sensor): web UI, login, WiFi and PrusaConnect uploads. Built and host-tested but **not yet run on
-hardware**: fallback AP, factory reset, OTA/rollback, crash dumps, SD card, PrusaLink, MQTT and
-live view (ADR-0009 to ADR-0014). Next steps, in order:
+See `CHANGELOG.md` (`[Unreleased]` → *Pending*). The core features run on two boards (OV3660
+and OV2640): web UI, login, WiFi, PrusaConnect uploads, web OTA, SD logs and PrusaLink state. Built
+and host-tested but **not yet run on hardware**: fallback AP, factory reset, OTA rollback, crash
+dumps, timelapse, MQTT and live view (ADR-0009 to ADR-0014). Next steps, in order:
 1. Flash, exercise each of those on the board, and fix what breaks.
 2. 48 h soak against PrusaConnect with `tools/soak.py` (watch the minimum internal heap with
    PrusaLink + MQTT + SD enabled).

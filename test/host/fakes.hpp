@@ -51,6 +51,12 @@ struct FakeCamera : core::CameraPort {
     return {};
   }
   core::CameraSettings settings() const override { return current; }
+  bool suspended = false;
+  void suspend() override { suspended = true; }
+  core::Result<void> resume() override {
+    suspended = false;
+    return {};
+  }
 };
 
 struct FakeConnect : core::ConnectApi {
@@ -58,6 +64,7 @@ struct FakeConnect : core::ConnectApi {
   std::deque<core::Error> upload_results;  // empty = success
   std::deque<core::Result<std::string>> info_results;
   std::vector<std::string> info_bodies;
+  uint32_t info_reads = 0;
   uint32_t uploads = 0;
 
   core::Result<void> upload_snapshot(const core::FrameRef&) override {
@@ -66,6 +73,11 @@ struct FakeConnect : core::ConnectApi {
     auto e = upload_results.front();
     upload_results.pop_front();
     return std::unexpected(e);
+  }
+  core::Result<std::string> remote_info = std::string("{}");  // answer to get_info
+  core::Result<std::string> get_info() override {
+    ++info_reads;
+    return remote_info;
   }
   core::Result<std::string> put_info(std::string_view json) override {
     info_bodies.emplace_back(json);
@@ -79,9 +91,10 @@ struct FakeConnect : core::ConnectApi {
 
 struct FakeNetwork : core::NetworkInfo {
   bool up = true;
+  std::string ip = "192.168.0.61";
   bool connected() const override { return up; }
   core::connect::NetworkSnapshot current() const override {
-    return {.connected = up, .ipv4 = "192.168.0.61", .ssid = "home", .mac = "F8:B3:B7:A8:45:84"};
+    return {.connected = up, .ipv4 = ip, .ssid = "home", .mac = "F8:B3:B7:A8:45:84"};
   }
 };
 

@@ -8,8 +8,52 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ### Pending
 - 48 h soak against PrusaConnect on hardware.
-- Hardware validation of web OTA, SD timelapse, PrusaLink, MQTT, GPIO12 factory reset, QXGA and
+- Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
   OV2640 framing.
+
+## [1.2.0] - 2027-01-01
+
+### Added
+- *PrusaConnect → Report rotation to PrusaConnect* (off by default): sends the rotation chosen in
+  *Camera* with the camera info. Switching it off removes the value.
+- *System → Date and time*: NTP server (default `pool.ntp.org`), time zone (default GMT-3, fixed
+  offset without daylight saving), current camera time and last synchronization.
+- Every log line carries the local date and time with milliseconds, in the web UI and on the SD
+  card. Lines from before the first synchronization after a power cut show the uptime in
+  milliseconds instead.
+- *Storage*: a "Last modified" column.
+- The log says when PrusaConnect accepted the camera info, and names the rejected field and the
+  request id when it did not.
+- `tools/ota.py`: installs a firmware image from the command line and waits until it is confirmed.
+
+### Changed
+- Newest first: the log in *System*, and the SD card folders in *Storage* (sorted by the camera, so
+  it also holds across pages). `sd/list` pages with a cursor (`after`, `next`) instead of `offset`.
+- *Network* shows five scanned networks, strongest first, and the rest by scrolling.
+- SD card logs, timelapse and crash dump names and the photos' EXIF date use the configured time
+  zone instead of UTC: a new log file starts at local midnight.
+- Snapshots and camera info go through the Prusa Camera Service
+  (`camera-service.prusa3d.com/v1`), which replaces the deprecated `connect.prusa3d.com/c/*` API
+  (ADR-0018). Token and fingerprint stay the same. A custom *Server* set in 1.1.0 or earlier is
+  not carried over.
+- The camera name set in PrusaConnect is kept instead of being overwritten with the network name.
+- The log says when PrusaConnect uploads start working, not only when they fail.
+- HTTP 429 (too many uploads per minute) is reported as a server error to wait out, not as a
+  rejected request.
+
+### Fixed
+- One open browser could use up every network connection: the printer became "unreachable" and
+  MQTT could not connect. Seen on hardware.
+- The camera and the uploads stop while an update is written. An update on hardware ended in an
+  interrupt watchdog reset; the cause is not proven, this removes the likeliest one.
+- PrusaConnect gets a new resolution or network address at once instead of within the hour, and
+  the sensor actually fitted instead of always OV2640.
+- Repeated *Take and send snapshot* no longer exceeds the service's 6 uploads per minute.
+- Failed camera info updates are retried with growing waits instead of every minute.
+- A PrusaLink warning about "qop" no longer fills the log every 10 seconds.
+- PrusaLink never authenticated: HTTP Digest support was not compiled in. Seen on hardware.
+- A rejected PrusaLink login was reported as "printer unreachable"; it now says the user or
+  password is wrong.
 
 ## [1.1.0] - 2026-11-11
 
@@ -138,7 +182,8 @@ PrusaConnect uploads, SD mount verified on hardware).
 - The v1.1.2 *fingerprint* is reproduced: with the same token, PrusaConnect keeps recognising the
   migrated camera.
 
-[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/inieto/prusa-mini-esp32cam/releases/tag/v0.2.0

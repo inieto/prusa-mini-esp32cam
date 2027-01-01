@@ -24,6 +24,7 @@ constexpr const char* kTag = "storage";
 constexpr uint32_t kStack = 4096;
 constexpr TickType_t kLogFlushPeriod = pdMS_TO_TICKS(10'000);
 constexpr TickType_t kMountRetry = pdMS_TO_TICKS(60'000);
+constexpr core::Millis kLogDateWait{60'000};
 constexpr size_t kKeepLogs = 14;  // days
 constexpr size_t kMaxListing = 500;
 
@@ -80,7 +81,7 @@ void Storage::on_frame(const core::FrameRef& frame) {
   const core::PrinterJob job = printer_ ? printer_->job() : core::PrinterJob{};
   {
     std::lock_guard lock(mutex_);
-    auto target = policy_.on_frame(clock_.now(), job, wall_.utc_now());
+    auto target = policy_.on_frame(clock_.now(), job, wall_.local_now());
     if (!target) return;
     pending_ = frame;  // replaces an unwritten one: the card is too slow, keep the newest
     pending_target_ = std::move(target);
@@ -185,9 +186,12 @@ void Storage::save_frame(const core::FrameRef& frame, const core::TimelapseTarge
 }
 
 void Storage::flush_log() {
+  // NTP answers seconds after WiFi joins: wait for it so the boot lands in the day's file, but not
+  // for long, or a camera without internet would never log to the card.
+  if (!wall_.local_now() && clock_.now() < kLogDateWait) return;
   const std::string text = log_read_since(log_cursor_);
   if (text.empty()) return;
-  const std::string name = core::log_file_name(wall_.utc_now());
+  const std::string name = core::log_file_name(wall_.local_now());
   if (name != log_file_ && !log_file_.empty()) rotate_logs();  // a new day started
   log_file_ = name;
   if (!make_dirs("logs")) {
@@ -223,7 +227,7 @@ void Storage::save_coredump() {
   const auto dump = coredump_info();
   if (!dump || !make_dirs("coredumps")) return;
   char name[48];
-  if (const auto t = wall_.utc_now()) {
+  if (const auto t = wall_.local_now()) {
     std::snprintf(name, sizeof name, "%04u-%02u-%02u_%02u%02u%02u_%.10s.elf", t->year, t->month,
                   t->day, t->hour, t->minute, t->second, dump->task.c_str());
   } else {
@@ -268,7 +272,9 @@ core::Result<void> Storage::for_each_entry(const std::string& rel, EntryVisitor 
   if (f_opendir(&dir, path.c_str()) != FR_OK) return core::fail(core::Errc::NotFound);
   FILINFO info;
   while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
-    if (!visit(ctx, info.fname, (info.fattrib & AM_DIR) != 0, static_cast<uint32_t>(info.fsize))) {
+    const uint32_t modified = uint32_t{info.fdate} << 16 | info.ftime;
+    if (!visit(ctx, info.fname, (info.fattrib & AM_DIR) != 0, static_cast<uint32_t>(info.fsize),
+               modified)) {
       break;
     }
   }
@@ -280,7 +286,7 @@ core::Result<std::vector<SdEntry>> Storage::list(const std::string& rel) const {
   std::vector<SdEntry> out;
   auto r = for_each_entry(
       rel,
-      [](void* ctx, std::string_view name, bool dir, uint32_t size) {
+      [](void* ctx, std::string_view name, bool dir, uint32_t size, uint32_t) {
         auto& v = *static_cast<std::vector<SdEntry>*>(ctx);
         v.push_back({std::string(name), dir, size});
         return v.size() < kMaxListing;

@@ -240,6 +240,25 @@ core::Result<void> EspCamera::apply(const core::CameraSettings& settings) {
   return {};
 }
 
+void EspCamera::suspend() {
+  if (!driver_started_) return;
+  esp_camera_deinit();
+  driver_started_ = false;
+}
+
+core::Result<void> EspCamera::resume() {
+  if (driver_started_) return {};
+  core::CameraSettings s;
+  {
+    std::lock_guard lock(mutex_);
+    s = current_;  // pending ones are applied by the next capture, as always
+  }
+  if (auto r = start_driver(s.resolution, s.jpeg_quality); !r) return r;
+  apply_framing(s);
+  apply_sensor(s);
+  return {};
+}
+
 core::CameraSettings EspCamera::settings() const {
   std::lock_guard lock(mutex_);
   return pending_.value_or(current_);
@@ -303,7 +322,7 @@ core::Result<core::FrameRef> EspCamera::capture(core::CaptureKind kind) {
   if (!fb) return core::fail(core::Errc::Timeout);
 
   const core::ExifInfo exif{.rotation = s.rotation, .model = sensor_name_,
-                            .taken_at = wall_.utc_now()};
+                            .taken_at = wall_.local_now()};
   const core::Result<size_t> written =
       core::write_jpeg_with_exif({fb->buf, fb->len}, exif, writer->buffer());
   const core::FrameInfo info{.width = static_cast<uint16_t>(fb->width),

@@ -39,6 +39,7 @@ SnapshotService::SnapshotService(Deps deps, Options options, connect::CameraIden
       identity_(std::move(identity)),
       scheduler_(options.default_interval),
       backoff_(options.backoff, options.seed),
+      info_backoff_(options.info_backoff, options.seed),
       recovery_(options.recovery, deps.clock.now()) {
   status_.interval = options.default_interval;
   status_.state =
@@ -51,10 +52,15 @@ void SnapshotService::add_observer(FrameObserver& observer) {
 
 void SnapshotService::tick() {
   const Millis now = deps_.clock.now();
+  apply_pause(now);
+  if (paused_) return;
   const bool configured = deps_.connect.configured();
   const bool online = deps_.network.connected();
 
-  if (info_requested_.exchange(false)) next_info_at_.reset();
+  if (info_requested_.exchange(false)) {
+    next_info_at_.reset();
+    info_backoff_.reset();
+  }
   if (snapshot_requested_.exchange(false)) scheduler_.trigger_now();
 
   if (!configured) {
@@ -65,10 +71,13 @@ void SnapshotService::tick() {
     if (status().state == ConnectState::NotConfigured) set_state(ConnectState::Starting);
     if (!online) recovery_.on_network_failure();
     run_recovery(now);
+    resync_if_changed(online);
     if (online && (!next_info_at_ || now >= *next_info_at_)) sync_info(now);
   }
 
-  if (scheduler_.due(now)) take_and_publish(now);
+  // Repeated manual requests and short retries wait their turn instead of earning a 429.
+  const bool too_soon = last_upload_at_ && now < *last_upload_at_ + options_.min_upload_gap;
+  if (scheduler_.due(now) && !too_soon) take_and_publish(now);
 
   std::lock_guard lock(mutex_);
   status_.next_capture_at = scheduler_.next_at();
@@ -76,7 +85,43 @@ void SnapshotService::tick() {
   status_.without_network_success = recovery_.since_last_success(now);
 }
 
+void SnapshotService::apply_pause(Millis now) {
+  const bool wanted = pause_requested_;
+  if (wanted != paused_) {
+    if (wanted) {
+      deps_.camera.suspend();
+    } else if (auto r = deps_.camera.resume(); !r) {
+      logf(deps_.log, LogLevel::Error, "Camera did not restart: %s",
+           std::string(to_string(r.error().code)).c_str());
+    }
+    paused_ = wanted;
+  }
+  if (paused_) recovery_.on_network_success(now);  // silence on purpose, not an outage
+}
+
+std::optional<int> SnapshotService::own_rotation() const {
+  if (!report_rotation_) return std::nullopt;
+  return static_cast<int>(deps_.camera.settings().rotation) * 90;
+}
+
+// The service wants camera-info whenever the configuration changes, not only at boot.
+void SnapshotService::resync_if_changed(bool online) {
+  const bool reconnected = online && !was_online_;
+  was_online_ = online;
+  if (!online || !reported_) return;
+  bool changed = deps_.camera.settings().resolution != reported_->resolution ||
+                 own_rotation() != reported_->rotation;
+  if (reconnected && !changed) {  // the address only matters after a reconnection
+    const connect::NetworkSnapshot net = deps_.network.current();
+    changed = net.ipv4 != reported_->ipv4 || net.ssid != reported_->ssid;
+  }
+  if (!changed) return;
+  reported_.reset();
+  next_info_at_.reset();
+}
+
 void SnapshotService::capture_preview(CaptureKind kind) {
+  if (paused_) return;
   Result<FrameRef> frame = deps_.camera.capture(kind);
   if (!frame) return;
   std::lock_guard lock(mutex_);
@@ -111,13 +156,24 @@ void SnapshotService::run_recovery(Millis now) {
 }
 
 void SnapshotService::sync_info(Millis now) {
-  const std::string body = connect::build_info_json(
-      identity_, deps_.network.current(), size_of(deps_.camera.settings().resolution));
-  const Result<std::string> response = deps_.connect.put_info(body);
+  // Read, then write: if the read fails nothing is sent, because a PUT without the user's
+  // trigger_scheme would reset it.
+  const connect::NetworkSnapshot network = deps_.network.current();
+  const Resolution resolution = deps_.camera.settings().resolution;
+  const std::optional<int> rotation = own_rotation();
+  const bool clear_rotation = !rotation && clear_rotation_;
+  const Result<std::string> response =
+      deps_.connect.get_info()
+          .and_then([](const std::string& current) { return connect::parse_remote_config(current); })
+          .and_then([&](connect::RemoteConfig remote) {
+            if (rotation || clear_rotation) remote.rotation = rotation;
+            return deps_.connect.put_info(connect::build_info_json(
+                identity_, network, size_of(resolution), remote));
+          });
 
   if (!response) {
     const Error error = response.error();
-    next_info_at_ = now + options_.info_retry;
+    next_info_at_ = now + info_backoff_.next();
     if (error.code == Errc::Transport || error.code == Errc::Timeout) {
       recovery_.on_network_failure();
     } else {
@@ -131,6 +187,10 @@ void SnapshotService::sync_info(Millis now) {
 
   recovery_.on_network_success(now);
   next_info_at_ = now + options_.info_refresh;
+  info_backoff_.reset();
+  reported_ = Reported{resolution, network.ipv4, network.ssid, rotation};
+  if (clear_rotation) clear_rotation_ = false;
+  logf(deps_.log, LogLevel::Info, "PrusaConnect has the camera info");
 
   const Result<connect::InfoResponse> info = connect::parse_info_response(*response);
   if (!info || !info->trigger_scheme) return;
@@ -178,6 +238,7 @@ void SnapshotService::take_and_publish(Millis now) {
     return;
   }
 
+  last_upload_at_ = now;
   const Result<void> upload = deps_.connect.upload_snapshot(*frame);
   if (!upload) {
     record_failure(now, upload.error());
@@ -191,6 +252,9 @@ void SnapshotService::take_and_publish(Millis now) {
     ++status_.uploads_ok;
     status_.last_upload_ok_at = now;
     status_.last_error.reset();
+  }
+  if (status().state != ConnectState::Online) {  // once per recovery, not per snapshot
+    logf(deps_.log, LogLevel::Info, "PrusaConnect uploads working");
   }
   set_state(ConnectState::Online);
   scheduler_.schedule_after(now);

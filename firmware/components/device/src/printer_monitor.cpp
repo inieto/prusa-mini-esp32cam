@@ -20,7 +20,9 @@ constexpr int kTimeoutMs = 4000;
 
 esp_err_t collect(esp_http_client_event_t* ev) {
   auto* body = static_cast<std::string*>(ev->user_data);
-  if (ev->event_id == HTTP_EVENT_ON_DATA && body && body->size() + ev->data_len <= kMaxBody) {
+  // Digest takes two responses: the body of the 401 challenge must not end up before the JSON.
+  if (ev->event_id == HTTP_EVENT_ON_DATA && body &&
+      esp_http_client_get_status_code(ev->client) == 200 && body->size() + ev->data_len <= kMaxBody) {
     body->append(static_cast<const char*>(ev->data), ev->data_len);
   }
   return ESP_OK;
@@ -41,6 +43,8 @@ void PrinterMonitor::start(const PrinterSettings& settings) {
     std::lock_guard lock(mutex_);
     settings_ = settings;
   }
+  // PrusaLink offers Digest without "qop", and every poll would log a warning about it.
+  esp_log_level_set("HTTP_AUTH", ESP_LOG_ERROR);
   // Internal RAM is scarce (TLS + WiFi): the task only exists once PrusaLink is configured.
   if (!settings.host.empty()) {
     xTaskCreatePinnedToCore(task_entry, "printer", kStack, this, 3, &task_, 1);
@@ -113,6 +117,7 @@ core::Result<std::string> PrinterMonitor::get(const PrinterSettings& s, const ch
   config.username = s.user.c_str();
   config.password = s.password.c_str();
   config.auth_type = HTTP_AUTH_TYPE_DIGEST;  // perform() answers the 401 challenge itself
+  config.max_authorization_retries = 2;  // one spare for a stale nonce; the default 10 hammers
   config.event_handler = collect;
   config.user_data = &body;
   config.disable_auto_redirect = true;
@@ -121,7 +126,11 @@ core::Result<std::string> PrinterMonitor::get(const PrinterSettings& s, const ch
   const esp_err_t err = esp_http_client_perform(client);
   *status = esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
-  if (err != ESP_OK) return core::fail(core::Errc::Transport, err);
+  // A rejected login also ends in an error here, but the printer did answer: poll() tells them apart.
+  if (err != ESP_OK && *status != 401) {
+    ESP_LOGD(kTag, "%s: %s", url.c_str(), esp_err_to_name(err));
+    return core::fail(core::Errc::Transport, err);
+  }
   return body;
 }
 

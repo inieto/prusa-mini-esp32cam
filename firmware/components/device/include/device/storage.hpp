@@ -50,7 +50,8 @@ class Storage final : public core::FrameObserver {
   // Visits a folder's entries in on-disk order without collecting them: memory stays constant
   // however many files there are (a v1.1.2 timelapse folder can hold thousands). The visitor
   // returns false to stop. Uses FATFS directly so each entry already carries its size.
-  using EntryVisitor = bool (*)(void* ctx, std::string_view name, bool dir, uint32_t size);
+  using EntryVisitor = bool (*)(void* ctx, std::string_view name, bool dir, uint32_t size,
+                                uint32_t modified);  // FAT date << 16 | time
   core::Result<void> for_each_entry(const std::string& rel, EntryVisitor visit, void* ctx) const;
   core::Result<std::vector<SdEntry>> list(const std::string& rel) const;  // small folders only
   core::Result<void> remove(const std::string& rel);  // file, or folder recursively

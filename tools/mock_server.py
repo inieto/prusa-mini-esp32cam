@@ -6,8 +6,10 @@ First load asks to create a user, like a fresh device.
 """
 import json
 import os
+import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,7 +34,7 @@ state = {
         "sharpness": 0, "denoise": 0, "wb_mode": 0, "supports_sharpness": True,
         "sensor": "OV3660", "max_resolution": "qxga", "max_zoom_pct": 256,  # read-only
     },
-    "connect": {"token_set": True, "hostname": "connect.prusa3d.com",
+    "connect": {"token_set": True, "report_rotation": False, "hostname": "camera-service.prusa3d.com",
                 "fingerprint": "MjQ4MTc5MTgzMTY4NjkxMzIgMDA6MDA6MDA6MDA6MDA6MDA="},
     "network": {"ssid": "nietogiardinieri", "password_set": True, "hostname": "prusa-esp32cam",
                 "tx_power_dbm": 20},
@@ -43,6 +45,7 @@ state = {
     "mqtt": {"uri": "mqtt://192.168.0.10:1883", "user": "ha", "password_set": True,
              "publish_images": True, "connected": True},
     "device": {"status_led": True},
+    "time": {"ntp_server": "pool.ntp.org", "utc_offset_min": -180},
     "api_token": None,
     "storage": {"log_to_sd": True, "timelapse": "printing", "timelapse_interval_s": 60},
     "sd": {  # fake card: folders are dicts, files are sizes
@@ -157,13 +160,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         if path == "logs/previous":
-            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"00:41:10 I core: upload ok\n00:41:12 E camera: capture timeout\n00:41:20 W main: watchdog\n"
+            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"2026-11-09 11:41:10.120 I core: upload ok\n2026-11-09 11:41:12.004 E camera: capture timeout\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             return self.wfile.write(body)
         if path == "logs":
-            body = b"00:00:01 I boot: PrusaCam byClaude 0.1.0-mock\n00:00:03 I wifi: connected\n"
+            body = b"I (1647) main: PrusaCam byClaude 0.1.0-mock\n2026-11-09 12:00:03.345 I network: connected\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
@@ -173,6 +176,12 @@ class Handler(SimpleHTTPRequestHandler):
             extra = {}
             if method == "PUT":
                 changes = self.read_json()
+                if section == "time" and not re.fullmatch(
+                        r"[A-Za-z0-9.-]{1,63}", changes.get("ntp_server", "x")):
+                    return self.send_json({"error": "invalid NTP server"}, HTTPStatus.BAD_REQUEST)
+                offset = changes.get("utc_offset_min", 0)
+                if section == "time" and not (-720 <= offset <= 840 and offset % 15 == 0):
+                    return self.send_json({"error": "invalid time zone"}, HTTPStatus.BAD_REQUEST)
                 for secret, flag in (("token", "token_set"), ("password", "password_set")):
                     if secret in changes:
                         state[section][flag] = bool(changes.pop(secret))
@@ -181,11 +190,16 @@ class Handler(SimpleHTTPRequestHandler):
                     # MOCK_SETUP_AP=1 simulates a camera without a working station.
                     extra = {"reboot_required": True,
                              "rebooting": os.environ.get("MOCK_SETUP_AP") == "1"}
+            if section == "time":
+                zone = timezone(timedelta(minutes=state["time"]["utc_offset_min"]))
+                extra = {"now": datetime.now(zone).strftime("%Y-%m-%d %H:%M:%S"), "synced_ago_s": 95}
             return self.send_json({**state[section], **extra})
         if path == "wifi/scan":
             return self.send_json([
                 {"ssid": "nietogiardinieri", "rssi": -48, "channel": 6, "auth": "WPA2"},
                 {"ssid": "<script>alert(1)</script>", "rssi": -80, "channel": 11, "auth": "WPA2"},
+                *({"ssid": f"neighbour-{i}", "rssi": -60 - i * 7 % 30, "channel": i + 1, "auth": "WPA2"}
+                  for i in range(8)),
             ])
         if path == "preview" and method == "POST":
             state["seq"] += 1  # a fresh local frame, nothing uploaded
@@ -211,13 +225,15 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "sd/list":
                 if not isinstance(node, dict):
                     return self.send_json({"error": "no such folder"}, HTTPStatus.NOT_FOUND)
-                offset = int(query.get("offset", ["0"])[0])
-                items = list(node.items())
-                page = items[offset:offset + 100]
-                return self.send_json({"path": "/".join(parts), "offset": offset,
-                                       "more": offset + 100 < len(items), "entries": [
-                    {"name": k, "dir": isinstance(v, dict), "size": 0 if isinstance(v, dict) else v}
-                    for k, v in page]})
+                # Folders first, then newest first. The cursor is opaque to clients; the camera
+                # uses the sort key of the last entry, here an index is enough.
+                start = int(query.get("after", ["0"])[0])
+                items = [{"name": k, "dir": isinstance(v, dict), "size": 0 if isinstance(v, dict) else v,
+                          "modified": f"2026-11-09 {i // 60 % 24:02}:{i % 60:02}" if k != "photo_0000.jpg" else None}
+                         for i, (k, v) in enumerate(node.items())]
+                items.sort(key=lambda e: (e["dir"], e["modified"] or "", e["name"]), reverse=True)
+                return self.send_json({"path": "/".join(parts), "entries": items[start:start + 100],
+                                       "next": str(start + 100) if start + 100 < len(items) else None})
             data = SAMPLE.read_bytes() if parts[-1].endswith(".jpg") else b"00:00:01 I mock log\n"
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if parts[-1].endswith(".jpg") else "text/plain")
@@ -241,7 +257,7 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.rfile.read(length)
             if not data or data[0] != 0xE9:  # ESP image magic
                 return self.send_json({"error": "not an ESP32 firmware image"}, HTTPStatus.BAD_REQUEST)
-            return self.send_json({"ok": True, "version": "0.2.0-mock"})
+            return self.send_json({"ok": True, "version": "0.1.0-mock"})
         if path == "coredump" and method == "GET":
             if not state["coredump"]:
                 return self.send_json({"error": "no core dump stored"}, HTTPStatus.NOT_FOUND)
