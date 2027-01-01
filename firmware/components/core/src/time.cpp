@@ -49,4 +49,15 @@ std::string_view format_log_stamp(LogStamp& out, int64_t unix_ms, int utc_offset
   return {out, n > 0 && static_cast<size_t>(n) < sizeof out ? static_cast<size_t>(n) : 0};
 }
 
+size_t log_uptime_length(std::string_view line) {
+  if (line.size() < 2 || std::string_view{"EWIDV"}.find(line[0]) == std::string_view::npos ||
+      !line.substr(1).starts_with(" (")) {
+    return 0;
+  }
+  size_t i = 3;
+  while (i < line.size() && line[i] >= '0' && line[i] <= '9') ++i;
+  if (i == 3 || i >= line.size() || line[i] != ')') return 0;
+  return i;  // " (1647)"
+}
+
 }  // namespace core

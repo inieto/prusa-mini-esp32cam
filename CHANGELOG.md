@@ -10,7 +10,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - *System → Date and time*: NTP server (default `pool.ntp.org`), time zone (default GMT-3, fixed
   offset without daylight saving), current camera time and last synchronization.
 - Every log line carries the local date and time with milliseconds, in the web UI and on the SD
-  card. Lines from before the first synchronization after a power cut only show the uptime.
+  card. Lines from before the first synchronization after a power cut show the uptime in
+  milliseconds instead.
 
 ### Changed
 - SD card logs, timelapse and crash dump names and the photos' EXIF date use the configured time

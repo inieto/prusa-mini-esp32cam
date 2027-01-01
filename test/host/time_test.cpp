@@ -34,6 +34,15 @@ TEST(Time, UnsetClockGivesNoDate) {
   EXPECT_TRUE(format_log_stamp(buffer, 5'000, -180).empty());
 }
 
+TEST(Time, FindsTheUptimeInEspLogLines) {
+  const std::string_view line = "I (1647) main: hi";
+  const size_t n = log_uptime_length(line);
+  EXPECT_EQ(std::string(line.substr(0, 1)) + std::string(line.substr(1 + n)), "I main: hi");
+  for (std::string_view other : {"", "I", "I (", "I (12", "I () x", "I (1a) x", "Intro (1) x", "x (1) y"}) {
+    EXPECT_EQ(log_uptime_length(other), 0u) << other;
+  }
+}
+
 TEST(Time, Validation) {
   EXPECT_EQ(TimeSettings{}.utc_offset_min, -180);
   for (int ok : {-720, -180, 0, 345, 840}) EXPECT_TRUE(valid_utc_offset(ok)) << ok;

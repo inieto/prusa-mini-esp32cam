@@ -160,13 +160,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         if path == "logs/previous":
-            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"2026-11-09 11:41:10.120 I (1200120) core: upload ok\n2026-11-09 11:41:12.004 E (1202004) camera: capture timeout\n"
+            body = b"" if os.environ.get("MOCK_NO_PREVIOUS") else b"2026-11-09 11:41:10.120 I core: upload ok\n2026-11-09 11:41:12.004 E camera: capture timeout\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             return self.wfile.write(body)
         if path == "logs":
-            body = b"I (1647) main: PrusaCam byClaude 0.1.0-mock\n2026-11-09 12:00:03.345 I (9120) network: connected\n"
+            body = b"I (1647) main: PrusaCam byClaude 0.1.0-mock\n2026-11-09 12:00:03.345 I network: connected\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()

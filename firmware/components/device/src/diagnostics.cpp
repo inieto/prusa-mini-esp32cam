@@ -66,8 +66,15 @@ int tee_vprintf(const char* fmt, va_list args) {
     core::LogStamp buffer;
     const std::string_view stamp = core::format_log_stamp(buffer, unix_ms(), utc_offset());
     portENTER_CRITICAL(&g_ring_lock);
-    if (g_line_start) store(stamp);
-    store({line, static_cast<size_t>(n)});
+    std::string_view text{line, static_cast<size_t>(n)};
+    if (g_line_start && !stamp.empty()) {
+      store(stamp);
+      if (const size_t uptime = core::log_uptime_length(text); uptime > 0) {
+        store(text.substr(0, 1));
+        text.remove_prefix(1 + uptime);
+      }
+    }
+    store(text);
     g_line_start = line[n - 1] == '\n';
     portEXIT_CRITICAL(&g_ring_lock);
   }

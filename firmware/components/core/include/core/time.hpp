@@ -44,4 +44,8 @@ std::optional<CivilTime> civil_time(int64_t unix_ms, int utc_offset_min);
 using LogStamp = char[40];
 std::string_view format_log_stamp(LogStamp& out, int64_t unix_ms, int utc_offset_min);
 
+// ESP-IDF lines start with "I (1647) tag: ", the uptime in ms: redundant next to a date. Returns
+// how many characters to skip after the level letter, 0 if the line does not look like that.
+size_t log_uptime_length(std::string_view line);
+
 }  // namespace core
