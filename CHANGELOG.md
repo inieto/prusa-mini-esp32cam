@@ -7,6 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- *PrusaConnect → Report rotation to PrusaConnect* (off by default): sends the rotation chosen in
+  *Camera* with the camera info. Switching it off removes the value.
 - *System → Date and time*: NTP server (default `pool.ntp.org`), time zone (default GMT-3, fixed
   offset without daylight saving), current camera time and last synchronization.
 - Every log line carries the local date and time with milliseconds, in the web UI and on the SD

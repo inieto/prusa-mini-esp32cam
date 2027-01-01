@@ -229,6 +229,34 @@ TEST_F(SnapshotServiceTest, InfoIsSentAgainWhenTheResolutionOrTheAddressChange) 
   EXPECT_NE(connect.info_bodies[2].find("192.168.0.99"), std::string::npos);
 }
 
+TEST_F(SnapshotServiceTest, RotationIsReportedOnlyWhenSwitchedOn) {
+  connect.remote_info = std::string(R"({"config":{"rotation":180}})");
+  camera.current.rotation = core::Rotation::Deg90;
+  auto s = make();
+  s.set_report_rotation(false);  // as stored at boot: nothing of ours to remove
+  const auto last_has = [&](const char* text) {
+    return connect.info_bodies.back().find(text) != std::string::npos;
+  };
+  run(s, kSec);
+  EXPECT_TRUE(last_has(R"("rotation":180)"));  // echoed
+
+  s.set_report_rotation(true);
+  run(s, kSec);
+  EXPECT_TRUE(last_has(R"("rotation":90)"));
+  camera.current.rotation = core::Rotation::Deg270;
+  run(s, kSec);
+  EXPECT_TRUE(last_has(R"("rotation":270)"));
+  ASSERT_EQ(connect.info_bodies.size(), 3u);
+
+  s.set_report_rotation(false);
+  run(s, kSec);
+  ASSERT_EQ(connect.info_bodies.size(), 4u);
+  EXPECT_FALSE(last_has("rotation"));  // removed once, then PrusaConnect's own value rules again
+  s.request_info_sync();
+  run(s, kSec);
+  EXPECT_TRUE(last_has(R"("rotation":180)"));
+}
+
 TEST_F(SnapshotServiceTest, InfoRetriesBackOff) {
   connect.remote_info = std::unexpected(Error{Errc::HttpServer, 500});
   auto s = make();

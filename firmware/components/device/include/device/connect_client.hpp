@@ -14,6 +14,7 @@ struct ConnectCredentials {
   std::string host{core::connect::kDefaultHost};
   std::string token;
   std::string fingerprint;
+  bool report_rotation = false;  // send the camera's rotation in camera-info
 };
 
 class PrusaConnectClient final : public core::ConnectApi {

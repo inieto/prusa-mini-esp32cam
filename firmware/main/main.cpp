@@ -180,6 +180,7 @@ extern "C" void app_main() {
       {.name = wifi.hostname, .firmware = app->version,
        .model = "ESP32-CAM AI Thinker (" + camera.sensor_name() + ")"}};
 
+  service.set_report_rotation(connect.report_rotation);
   const device::PrinterSettings printer = g_store.load_printer();
   g_printer.start(printer);
   service.set_printer(&g_printer);

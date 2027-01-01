@@ -17,6 +17,9 @@ Use only the new API: `GET` then `PUT /v1/camera-info`, and `PUT /v1/snapshot`.
 
 - The name, `trigger_scheme` and `rotation` read by the `GET` are echoed in the `PUT`. Without a
   successful `GET` there is no `PUT`.
+- `rotation` can be ours instead, if the user switches on *Report rotation* (off by default). The
+  docs only say it is stored as sent; the photo already carries an EXIF orientation, so a viewer
+  applying both would rotate it twice. Switching it off omits the field once, which removes it.
 - Token and fingerprint are unchanged, including `legacy_fingerprint()`.
 - 429 is classified with the 5xx errors: back off, never touch WiFi (ADR-0004).
 - The server is stored under a new NVS key (`svc_host`). The old `host` key stays as it was, so a

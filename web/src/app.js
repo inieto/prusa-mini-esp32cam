@@ -152,6 +152,8 @@ const FORMS = {
         { key: 'fingerprint', label: 'Fingerprint', type: 'text', readonly: true },
         { key: 'hostname', label: 'Server', type: 'text',
           hint: 'The snapshot interval is chosen in PrusaConnect, in the camera settings' },
+        { key: 'report_rotation', label: 'Report rotation to PrusaConnect', type: 'switch',
+          hint: 'The photo already carries the rotation chosen in Camera. Switch this off if PrusaConnect shows it rotated twice.' },
       ]],
     ],
   },

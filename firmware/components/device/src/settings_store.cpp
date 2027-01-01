@@ -111,6 +111,7 @@ ConnectCredentials SettingsStore::load_connect() const {
   c.host = nvs.str("svc_host", c.host);
   c.token = nvs.str("token");
   c.fingerprint = nvs.str("fprint");
+  c.report_rotation = nvs.str("rotation", "0") == "1";
   return c;
 }
 
@@ -119,6 +120,7 @@ core::Result<void> SettingsStore::save_connect(const ConnectCredentials& c) {
   nvs.set("svc_host", c.host);
   nvs.set("token", c.token);
   nvs.set("fprint", c.fingerprint);
+  nvs.set("rotation", std::string(c.report_rotation ? "1" : "0"));
   return nvs.commit();
 }
 

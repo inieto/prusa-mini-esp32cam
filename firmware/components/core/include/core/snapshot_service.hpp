@@ -77,6 +77,12 @@ class SnapshotService {
   // Frames are still captured on schedule for the web UI and the timelapse.
   void set_upload_only_while_printing(bool on) { only_while_printing_ = on; }
 
+  // Thread-safe: tell PrusaConnect the camera's rotation instead of keeping the value it has.
+  // Switching it off removes the value we sent.
+  void set_report_rotation(bool on) {
+    if (report_rotation_.exchange(on) != on) clear_rotation_ = !on;
+  }
+
   // Drive from the owning task roughly once per second.
   void tick();
 
@@ -103,11 +109,13 @@ class SnapshotService {
   struct Reported {
     Resolution resolution;
     std::string ipv4, ssid;
+    std::optional<int> rotation;  // empty = not ours to report
     bool operator==(const Reported&) const = default;
   };
 
   void run_recovery(Millis now);
   void apply_pause(Millis now);
+  std::optional<int> own_rotation() const;
   void resync_if_changed(bool online);
   void sync_info(Millis now);
   void take_and_publish(Millis now);
@@ -132,6 +140,8 @@ class SnapshotService {
   const PrinterInfo* printer_ = nullptr;
   PrintActivity activity_;
   std::atomic<bool> only_while_printing_{false};
+  std::atomic<bool> report_rotation_{false};
+  std::atomic<bool> clear_rotation_{false};
   std::atomic<bool> snapshot_requested_{false};
   std::atomic<bool> info_requested_{false};
   std::atomic<bool> preview_requested_{false};

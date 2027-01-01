@@ -92,7 +92,8 @@ on your own** — ask the maintainer, and make a backup first
    exact v1.1.2 value (test vector in `prusa_connect_test.cpp`); changing it orphans every migrated
    camera. The user picks `trigger_scheme` in PrusaConnect, and a `PUT /v1/camera-info` replaces the
    whole config: only ever echo the value just read with `GET`, never send one of our own and never
-   `PUT` without a successful `GET` (ADR-0018).
+   `PUT` without a successful `GET` (ADR-0018). `rotation` is echoed too, unless the user switched on
+   *Report rotation*.
 10. **Do not enable Secure Boot or Flash Encryption, and do not disable the brownout detector.**
     The first two burn eFuses irreversibly; the last one hides real power problems.
 

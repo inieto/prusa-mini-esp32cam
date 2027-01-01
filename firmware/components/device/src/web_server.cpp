@@ -578,17 +578,23 @@ esp_err_t WebServer::connect_config(httpd_req_t* req, bool update) {
       return send_error(req, "400 Bad Request", "the token must be 20 alphanumeric characters");
     }
     if (has_host && !is_valid_hostname(host)) return send_error(req, "400 Bad Request", "invalid server");
+    if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(j.get(), "report_rotation")) {
+      if (!cJSON_IsBool(v)) return send_error(req, "400 Bad Request", "invalid value");
+      creds.report_rotation = cJSON_IsTrue(v);
+    }
     if (has_token) creds.token = token;
     if (has_host) creds.host = host;
     if (auto r = d_.store.save_connect(creds); !r) {
       return send_error(req, "500 Internal Server Error", "could not save");
     }
     d_.connect.set_credentials(creds);
+    d_.service.set_report_rotation(creds.report_rotation);
     d_.service.request_info_sync();
   }
   JsonPtr j(cJSON_CreateObject());
   cJSON_AddStringToObject(j.get(), "hostname", creds.host.c_str());
   cJSON_AddStringToObject(j.get(), "fingerprint", creds.fingerprint.c_str());
+  cJSON_AddBoolToObject(j.get(), "report_rotation", creds.report_rotation);
   cJSON_AddBoolToObject(j.get(), "token_set", !creds.token.empty());  // never echo the token
   return send_json(req, "200 OK", print(j.get()));
 }

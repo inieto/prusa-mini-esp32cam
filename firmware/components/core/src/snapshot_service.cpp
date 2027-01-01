@@ -99,12 +99,18 @@ void SnapshotService::apply_pause(Millis now) {
   if (paused_) recovery_.on_network_success(now);  // silence on purpose, not an outage
 }
 
+std::optional<int> SnapshotService::own_rotation() const {
+  if (!report_rotation_) return std::nullopt;
+  return static_cast<int>(deps_.camera.settings().rotation) * 90;
+}
+
 // The service wants camera-info whenever the configuration changes, not only at boot.
 void SnapshotService::resync_if_changed(bool online) {
   const bool reconnected = online && !was_online_;
   was_online_ = online;
   if (!online || !reported_) return;
-  bool changed = deps_.camera.settings().resolution != reported_->resolution;
+  bool changed = deps_.camera.settings().resolution != reported_->resolution ||
+                 own_rotation() != reported_->rotation;
   if (reconnected && !changed) {  // the address only matters after a reconnection
     const connect::NetworkSnapshot net = deps_.network.current();
     changed = net.ipv4 != reported_->ipv4 || net.ssid != reported_->ssid;
@@ -154,10 +160,13 @@ void SnapshotService::sync_info(Millis now) {
   // trigger_scheme would reset it.
   const connect::NetworkSnapshot network = deps_.network.current();
   const Resolution resolution = deps_.camera.settings().resolution;
+  const std::optional<int> rotation = own_rotation();
+  const bool clear_rotation = !rotation && clear_rotation_;
   const Result<std::string> response =
       deps_.connect.get_info()
           .and_then([](const std::string& current) { return connect::parse_remote_config(current); })
-          .and_then([&](const connect::RemoteConfig& remote) {
+          .and_then([&](connect::RemoteConfig remote) {
+            if (rotation || clear_rotation) remote.rotation = rotation;
             return deps_.connect.put_info(connect::build_info_json(
                 identity_, network, size_of(resolution), remote));
           });
@@ -179,7 +188,8 @@ void SnapshotService::sync_info(Millis now) {
   recovery_.on_network_success(now);
   next_info_at_ = now + options_.info_refresh;
   info_backoff_.reset();
-  reported_ = Reported{resolution, network.ipv4, network.ssid};
+  reported_ = Reported{resolution, network.ipv4, network.ssid, rotation};
+  if (clear_rotation) clear_rotation_ = false;
   logf(deps_.log, LogLevel::Info, "PrusaConnect has the camera info");
 
   const Result<connect::InfoResponse> info = connect::parse_info_response(*response);
