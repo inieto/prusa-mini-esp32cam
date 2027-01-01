@@ -1,6 +1,6 @@
 # ADR-0018: Publish through the Prusa Camera Service
 
-- Status: proposed · 2027-01-01
+- Status: accepted · 2027-01-01
 
 ## Context
 PrusaConnect marks `PUT /c/info` and `PUT /c/snapshot` on `connect.prusa3d.com` as deprecated in
@@ -30,4 +30,5 @@ hide problems); moving the old `host` value over (a custom server speaks the old
 + A camera renamed in PrusaConnect keeps its name.
 − One extra request per hourly sync, over the same TLS session.
 − A choice made in PrusaConnect between the `GET` and the `PUT` (well under a second) is lost.
-− That cameras registered through the old API keep working must be confirmed on hardware.
++ A camera registered through the old API keeps working with the same token and fingerprint
+  (confirmed on hardware, 2027-01-01).
