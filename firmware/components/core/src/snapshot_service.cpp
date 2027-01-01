@@ -199,6 +199,9 @@ void SnapshotService::take_and_publish(Millis now) {
     status_.last_upload_ok_at = now;
     status_.last_error.reset();
   }
+  if (status().state != ConnectState::Online) {  // once per recovery, not per snapshot
+    logf(deps_.log, LogLevel::Info, "PrusaConnect uploads working");
+  }
   set_state(ConnectState::Online);
   scheduler_.schedule_after(now);
 }

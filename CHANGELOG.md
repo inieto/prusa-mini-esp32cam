@@ -12,8 +12,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (ADR-0018). Token and fingerprint stay the same. A custom *Server* set in 1.1.0 or earlier is
   not carried over.
 - The camera name set in PrusaConnect is kept instead of being overwritten with the network name.
+- The log says when PrusaConnect uploads start working, not only when they fail.
 - HTTP 429 (too many uploads per minute) is reported as a server error to wait out, not as a
   rejected request.
+
+### Fixed
+- PrusaLink never authenticated ("wrong PrusaLink user or password"): HTTP Digest support was not
+  compiled in. Seen on hardware.
 
 ### Pending
 - 48 h soak against PrusaConnect on hardware.

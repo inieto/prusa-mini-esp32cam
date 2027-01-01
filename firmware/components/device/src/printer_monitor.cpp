@@ -20,7 +20,9 @@ constexpr int kTimeoutMs = 4000;
 
 esp_err_t collect(esp_http_client_event_t* ev) {
   auto* body = static_cast<std::string*>(ev->user_data);
-  if (ev->event_id == HTTP_EVENT_ON_DATA && body && body->size() + ev->data_len <= kMaxBody) {
+  // Digest takes two responses: the body of the 401 challenge must not end up before the JSON.
+  if (ev->event_id == HTTP_EVENT_ON_DATA && body &&
+      esp_http_client_get_status_code(ev->client) == 200 && body->size() + ev->data_len <= kMaxBody) {
     body->append(static_cast<const char*>(ev->data), ev->data_len);
   }
   return ESP_OK;
