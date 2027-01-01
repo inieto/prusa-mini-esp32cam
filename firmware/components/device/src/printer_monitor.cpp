@@ -115,6 +115,7 @@ core::Result<std::string> PrinterMonitor::get(const PrinterSettings& s, const ch
   config.username = s.user.c_str();
   config.password = s.password.c_str();
   config.auth_type = HTTP_AUTH_TYPE_DIGEST;  // perform() answers the 401 challenge itself
+  config.max_authorization_retries = 2;  // one spare for a stale nonce; the default 10 hammers
   config.event_handler = collect;
   config.user_data = &body;
   config.disable_auto_redirect = true;
@@ -123,7 +124,11 @@ core::Result<std::string> PrinterMonitor::get(const PrinterSettings& s, const ch
   const esp_err_t err = esp_http_client_perform(client);
   *status = esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
-  if (err != ESP_OK) return core::fail(core::Errc::Transport, err);
+  // A rejected login also ends in an error here, but the printer did answer: poll() tells them apart.
+  if (err != ESP_OK && *status != 401) {
+    ESP_LOGD(kTag, "%s: %s", url.c_str(), esp_err_to_name(err));
+    return core::fail(core::Errc::Transport, err);
+  }
   return body;
 }
 

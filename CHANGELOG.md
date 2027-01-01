@@ -17,8 +17,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   rejected request.
 
 ### Fixed
-- PrusaLink never authenticated ("wrong PrusaLink user or password"): HTTP Digest support was not
-  compiled in. Seen on hardware.
+- PrusaLink never authenticated: HTTP Digest support was not compiled in. Seen on hardware.
+- A rejected PrusaLink login was reported as "printer unreachable"; it now says the user or
+  password is wrong.
 
 ### Pending
 - 48 h soak against PrusaConnect on hardware.
