@@ -56,7 +56,8 @@ class SnapshotService {
   struct Options {
     std::optional<Millis> default_interval{30'000};
     Millis info_refresh{60 * 60'000};
-    Millis info_retry{60'000};
+    Backoff::Params info_backoff{.initial = Millis{60'000}, .max = Millis{30 * 60'000}};
+    Millis min_upload_gap{10'000};  // the service takes 6 uploads per minute
     Millis capture_retry{5'000};
     Millis token_rejected_retry{5 * 60'000};
     Backoff::Params backoff{};
@@ -90,11 +91,24 @@ class SnapshotService {
   // A fresh local frame for the web UI (no upload): served by the owning task within ~100 ms.
   void request_preview() { preview_requested_ = true; }
   bool consume_preview_request() { return preview_requested_.exchange(false); }
+  // Stops the camera and every exchange with PrusaConnect (e.g. while flash is being rewritten).
+  // The owning task does it on its next tick: wait for paused().
+  void request_pause(bool on) { pause_requested_ = on; }
+  bool paused() const { return paused_; }
   FrameRef latest_frame() const;
   ServiceStatus status() const;
 
  private:
+  // What PrusaConnect was last told and can change at run time.
+  struct Reported {
+    Resolution resolution;
+    std::string ipv4, ssid;
+    bool operator==(const Reported&) const = default;
+  };
+
   void run_recovery(Millis now);
+  void apply_pause(Millis now);
+  void resync_if_changed(bool online);
   void sync_info(Millis now);
   void take_and_publish(Millis now);
   void record_failure(Millis now, Error error);
@@ -106,8 +120,12 @@ class SnapshotService {
 
   SnapshotScheduler scheduler_;
   Backoff backoff_;
+  Backoff info_backoff_;
   ConnectivityRecovery recovery_;
   std::optional<Millis> next_info_at_;  // empty = sync as soon as possible
+  std::optional<Reported> reported_;    // empty until a sync succeeds
+  bool was_online_ = false;
+  std::optional<Millis> last_upload_at_;  // attempts, successful or not
   std::array<FrameObserver*, kMaxObservers> observers_{};
   size_t observer_count_ = 0;
 
@@ -117,6 +135,8 @@ class SnapshotService {
   std::atomic<bool> snapshot_requested_{false};
   std::atomic<bool> info_requested_{false};
   std::atomic<bool> preview_requested_{false};
+  std::atomic<bool> pause_requested_{false};
+  std::atomic<bool> paused_{false};
 
   mutable std::mutex mutex_;  // guards status_ and latest_
   ServiceStatus status_;

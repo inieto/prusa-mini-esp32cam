@@ -42,7 +42,7 @@ struct CameraIdentity {
   std::string name;
   std::string firmware;
   std::string_view manufacturer = "PrusaCam byClaude";
-  std::string_view model = "ESP32-CAM AI Thinker (OV2640)";
+  std::string model = "ESP32-CAM AI Thinker";  // with the detected sensor, see main.cpp
   std::string_view hardware = "ESP32-CAM AI Thinker";
 };
 
@@ -73,5 +73,9 @@ struct InfoResponse {
 };
 
 Result<InfoResponse> parse_info_response(std::string_view body);
+
+// One log line from an error reply: code, first offending field and request id (what Prusa support
+// asks for). The upload gateway answers without JSON: then, the start of the body as it is.
+std::string describe_error(std::string_view body);
 
 }  // namespace core::connect

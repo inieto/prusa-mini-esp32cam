@@ -22,6 +22,9 @@ struct CameraPort {
   virtual Result<FrameRef> capture(CaptureKind kind = CaptureKind::Snapshot) = 0;
   virtual Result<void> apply(const CameraSettings& settings) = 0;
   virtual CameraSettings settings() const = 0;
+  // Stops the sensor and its DMA, and starts them again with the current settings.
+  virtual void suspend() = 0;
+  virtual Result<void> resume() = 0;
 };
 
 struct ConnectApi {

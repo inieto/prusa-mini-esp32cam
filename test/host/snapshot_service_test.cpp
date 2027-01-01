@@ -28,6 +28,7 @@ class SnapshotServiceTest : public ::testing::Test {
 
   core::SnapshotService make(core::SnapshotService::Options options = {}) {
     options.backoff.jitter_pct = 0;  // deterministic delays in assertions
+    options.info_backoff.jitter_pct = 0;
     return core::SnapshotService({camera, connect, network, system, clock, log}, options,
                                  {.name = "cam", .firmware = "test"});
   }
@@ -193,8 +194,67 @@ TEST_F(SnapshotServiceTest, CaptureFailureRetriesSoonWithoutUploading) {
 TEST_F(SnapshotServiceTest, ManualRequestCapturesWithoutWaitingForInterval) {
   auto s = make({.default_interval = 60 * kSec});
   run(s, 2 * kSec);
+  run(s, 10 * kSec);
   s.request_snapshot();
   run(s, kSec);
+  EXPECT_EQ(connect.uploads, 2u);
+}
+
+TEST_F(SnapshotServiceTest, ManualRequestsStayUnderTheUploadRateLimit) {
+  auto s = make({.default_interval = 60 * kSec});
+  for (int i = 0; i < 60; ++i) {  // a tap every second for a minute
+    s.request_snapshot();
+    run(s, kSec);
+  }
+  EXPECT_EQ(connect.uploads, 6u);
+}
+
+TEST_F(SnapshotServiceTest, InfoIsSentAgainWhenTheResolutionOrTheAddressChange) {
+  auto s = make();
+  run(s, 5 * kSec);
+  ASSERT_EQ(connect.info_bodies.size(), 1u);
+  camera.current.resolution = core::Resolution::VGA;
+  run(s, 5 * kSec);
+  ASSERT_EQ(connect.info_bodies.size(), 2u);
+  EXPECT_NE(connect.info_bodies[1].find(R"("width":640)"), std::string::npos);
+
+  for (const char* ip : {"192.168.0.61", "192.168.0.99"}) {  // same address first: nothing to say
+    network.up = false;
+    run(s, 2 * kSec);
+    network.up = true;
+    network.ip = ip;
+    run(s, 5 * kSec);
+  }
+  ASSERT_EQ(connect.info_bodies.size(), 3u);
+  EXPECT_NE(connect.info_bodies[2].find("192.168.0.99"), std::string::npos);
+}
+
+TEST_F(SnapshotServiceTest, InfoRetriesBackOff) {
+  connect.remote_info = std::unexpected(Error{Errc::HttpServer, 500});
+  auto s = make();
+  run(s, 7 * kMin + kSec);  // t = 0, 1, 3, 7 min
+  EXPECT_EQ(connect.info_reads, 4u);
+  s.request_info_sync();  // a new token must not wait for the backoff
+  run(s, kSec);
+  EXPECT_EQ(connect.info_reads, 5u);
+}
+
+TEST_F(SnapshotServiceTest, PauseStopsTheCameraAndUploadsWithoutTriggeringRecovery) {
+  auto s = make({.default_interval = 10 * kSec});
+  run(s, kSec);
+  s.request_pause(true);
+  EXPECT_FALSE(s.paused());  // only the owning task may stop the camera
+  run(s, 40 * kMin);
+  s.capture_preview();
+  EXPECT_TRUE(s.paused());
+  EXPECT_TRUE(camera.suspended);
+  EXPECT_EQ(connect.uploads, 1u);
+  EXPECT_EQ(camera.captures, 1u);
+  EXPECT_TRUE(system.reboots.empty());
+
+  s.request_pause(false);
+  run(s, kSec);
+  EXPECT_FALSE(camera.suspended);
   EXPECT_EQ(connect.uploads, 2u);
 }
 

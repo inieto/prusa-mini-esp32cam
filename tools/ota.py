@@ -50,9 +50,17 @@ def credentials(user):
     return user, getpass.getpass(f"Password for {user}: ")
 
 
-def install(cam, image):
-    req = urllib.request.Request(f"{cam.base}/api/v1/ota", data=image, method="POST",
-                                 headers={"Content-Type": "application/octet-stream"})
+def paced(image, pause):
+    """The image in flash sectors with a pause after each, so the camera is not writing nonstop."""
+    for i in range(0, len(image), 4096):
+        yield image[i:i + 4096]
+        time.sleep(pause)
+
+
+def install(cam, image, pause):
+    req = urllib.request.Request(f"{cam.base}/api/v1/ota", data=paced(image, pause), method="POST",
+                                 headers={"Content-Type": "application/octet-stream",
+                                          "Content-Length": str(len(image))})
     with cam.opener.open(req, timeout=180) as res:
         return json.loads(res.read())["version"]
 
@@ -83,6 +91,8 @@ def main():
     p.add_argument("image")
     p.add_argument("--user")
     p.add_argument("--timeout", type=int, default=180, help="seconds to wait for the new version")
+    p.add_argument("--pause", type=float, default=0.05,
+                   help="seconds to wait after each 4 KB (default 0.05)")
     args = p.parse_args()
 
     with open(args.image, "rb") as f:
@@ -91,7 +101,7 @@ def main():
     try:
         cam.login()
         print(f"was running {cam.status()['version']}; sending {len(image)} bytes")
-        version = install(cam, image)
+        version = install(cam, image, args.pause)
     except urllib.error.HTTPError as e:
         try:
             reason = json.loads(e.read()).get("error")

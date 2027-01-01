@@ -39,6 +39,10 @@ CONFIG_FATFS_LFN_HEAP=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11520
 CONFIG_LWIP_TCP_WND_DEFAULT=11520
 
+# ---- sockets: the default 10 is used up by one browser (6), the HTTP server's own (3) and the
+# PrusaConnect session (1), leaving none for PrusaLink and MQTT ("Failed to create socket") ----
+CONFIG_LWIP_MAX_SOCKETS=16
+
 # ---- HTTP server: room for session cookies ----
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 # Listing a folder puts its path and a file name in the query, both percent-encoded.

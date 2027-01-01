@@ -13,6 +13,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   card. Lines from before the first synchronization after a power cut show the uptime in
   milliseconds instead.
 - *Storage*: a "Last modified" column.
+- The log says when PrusaConnect accepted the camera info, and names the rejected field and the
+  request id when it did not.
 - `tools/ota.py`: installs a firmware image from the command line and waits until it is confirmed.
 
 ### Changed
@@ -31,6 +33,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   rejected request.
 
 ### Fixed
+- One open browser could use up every network connection: the printer became "unreachable" and
+  MQTT could not connect. Seen on hardware.
+- The camera and the uploads stop while an update is written. An update on hardware ended in an
+  interrupt watchdog reset; the cause is not proven, this removes the likeliest one.
+- PrusaConnect gets a new resolution or network address at once instead of within the hour, and
+  the sensor actually fitted instead of always OV2640.
+- Repeated *Take and send snapshot* no longer exceeds the service's 6 uploads per minute.
+- Failed camera info updates are retried with growing waits instead of every minute.
 - A PrusaLink warning about "qop" no longer fills the log every 10 seconds.
 - PrusaLink never authenticated: HTTP Digest support was not compiled in. Seen on hardware.
 - A rejected PrusaLink login was reported as "printer unreachable"; it now says the user or

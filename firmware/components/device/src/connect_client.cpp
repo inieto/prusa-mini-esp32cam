@@ -146,9 +146,9 @@ core::Result<std::string> PrusaConnectClient::request_once(esp_http_client_metho
   if (!esp_http_client_is_complete_data_received(client_)) reset_connection();
 
   if (status < 200 || status > 299) {
-    // The body names the offending field on a 422; without it a rejection cannot be diagnosed.
-    ESP_LOGW(kTag, "%s %.*s -> %d %.160s", method == HTTP_METHOD_GET ? "GET" : "PUT",
-             static_cast<int>(path.size()), path.data(), status, response.c_str());
+    ESP_LOGW(kTag, "%s %.*s -> %d %s", method == HTTP_METHOD_GET ? "GET" : "PUT",
+             static_cast<int>(path.size()), path.data(), status,
+             core::connect::describe_error(response).c_str());
     return core::fail(core::classify_http_status(status), status);
   }
   return response;

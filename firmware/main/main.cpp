@@ -177,7 +177,8 @@ extern "C" void app_main() {
   static core::SnapshotService service{
       {camera, g_connect, g_network, g_system, g_clock, g_log},
       {.seed = device::hardware_random()},
-      {.name = wifi.hostname, .firmware = app->version}};
+      {.name = wifi.hostname, .firmware = app->version,
+       .model = "ESP32-CAM AI Thinker (" + camera.sensor_name() + ")"}};
 
   const device::PrinterSettings printer = g_store.load_printer();
   g_printer.start(printer);

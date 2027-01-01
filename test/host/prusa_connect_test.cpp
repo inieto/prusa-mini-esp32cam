@@ -62,6 +62,25 @@ TEST(PrusaConnect, InfoJsonRespectsLengthLimits) {
   EXPECT_NE(json.find("\"" + std::string(16, 'v') + "\""), std::string::npos);
 }
 
+TEST(PrusaConnect, LongRemoteNamesAreCutByCharacter) {
+  std::string name, expected;
+  for (int i = 0; i < 40; ++i) name += "ñ";
+  for (int i = 0; i < 32; ++i) expected += "ñ";
+  const std::string json = build_info_json({}, {}, {1, 1}, {.name = name});
+  EXPECT_NE(json.find("\"" + expected + "\""), std::string::npos);
+}
+
+TEST(PrusaConnect, ErrorReplyNamesTheFieldAndTheRequest) {
+  EXPECT_EQ(describe_error(R"({"statusCode":422,"message":"Validation failed","errorCode":)"
+                           R"("VALIDATION_ERROR","requestId":"ab-1","details":[{"field":)"
+                           R"("config.name","message":"too long"}]})"),
+            "VALIDATION_ERROR config.name: too long, request ab-1");
+  EXPECT_EQ(describe_error(R"({"message":"Camera access denied","errorCode":"FORBIDDEN"})"),
+            "FORBIDDEN: Camera access denied");
+  EXPECT_EQ(describe_error("<html>\r\n429</html>"), "<html>  429</html>");
+  EXPECT_EQ(describe_error(""), "");
+}
+
 TEST(PrusaConnect, LargestFrameFitsTheUploadLimit) {
   for (core::Resolution r : core::all_resolutions()) {
     EXPECT_LE(core::max_jpeg_size(r), kMaxSnapshotBytes);

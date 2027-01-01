@@ -5,6 +5,8 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -651,6 +653,17 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
                ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
                : send_error(req, "500 Internal Server Error", "cannot start the update");
   }
+  // Writing flash stalls both cores over and over. Camera DMA and TLS are kept out of it: an
+  // update died of an interrupt watchdog while they ran (ADR-0010). Resumes if the update fails.
+  struct Pause {
+    core::SnapshotService& service;
+    bool keep = false;
+    explicit Pause(core::SnapshotService& s) : service(s) { service.request_pause(true); }
+    ~Pause() { if (!keep) service.request_pause(false); }
+  } pause{d_.service};
+  // An upload in progress can take its whole timeout; past that, going on beats failing.
+  for (int i = 0; i < 400 && !d_.service.paused(); ++i) vTaskDelay(pdMS_TO_TICKS(50));
+  if (!d_.service.paused()) ESP_LOGW(kTag, "update: the camera task is still busy");
   constexpr size_t kChunk = 4096;
   static_assert(kChunk >= OtaWriter::kHeaderBytes);
   std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[kChunk]);
@@ -672,6 +685,11 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
       }
     }
     received += n;
+    // The log tail survives a crash, so the last of these tells how far a failed update got.
+    if (received % (256 * 1024) == 0) {
+      ESP_LOGI(kTag, "update: %u KB written", static_cast<unsigned>(received / 1024));
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));  // let the rest of the system run between sectors
   }
   const core::Result<std::string> version = ota.finish();
   if (!version) {
@@ -680,6 +698,7 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   JsonPtr j(cJSON_CreateObject());
   cJSON_AddBoolToObject(j.get(), "ok", true);
   cJSON_AddStringToObject(j.get(), "version", version->c_str());
+  pause.keep = true;
   reboot_later(d_.system, core::RebootReason::OtaApplied);
   return send_json(req, "200 OK", print(j.get()));
 }
