@@ -6,7 +6,8 @@ idf_component_register(
        src/web_server.cpp
   INCLUDE_DIRS include
   REQUIRES core app_update bootloader_support espcoredump esp_partition esp_app_format esp_driver_gpio esp_driver_ledc esp_http_client esp_http_server esp_netif
-           esp_wifi esp_timer esp_driver_sdmmc fatfs sdmmc vfs json mqtt mbedtls nvs_flash esp32-camera mdns)
+           esp_wifi esp_timer esp_driver_sdmmc fatfs sdmmc vfs json mqtt mbedtls nvs_flash esp32-camera mdns
+  LDFRAGMENTS linker.lf)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 
 # The web UI (web/src) is packed into one gzip bundle at build time and embedded in flash.

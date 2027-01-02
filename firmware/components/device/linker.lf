@@ -1,0 +1,10 @@
+# The camera interrupt stays enabled while flash is erased or written, and when its queue fills up
+# it prints a warning whose text esp32-camera 2.1.8 leaves in flash (cam_hal.c, ll_cam_send_event).
+# Flash cannot be read at that moment: the chip hangs until the interrupt watchdog resets it, and
+# a new firmware is rolled back (ADR-0010). Keep that file's constants in RAM.
+# A wrong archive name is ignored silently: after updating the driver, check in the .map file that
+# cam_hal.c.obj has no .rodata left in .flash.rodata.
+[mapping:camera_isr_strings]
+archive: libespressif__esp32-camera.a
+entries:
+    cam_hal (noflash_data)
