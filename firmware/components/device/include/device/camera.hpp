@@ -3,11 +3,15 @@
 // (single owner, ADR-0003).
 #pragma once
 
+#include <esp_timer.h>
+
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <string>
 
 #include "core/frame_pool.hpp"
+#include "core/led_guard.hpp"
 #include "core/ports.hpp"
 
 namespace device {
@@ -38,14 +42,24 @@ class EspCamera final : public core::CameraPort {
 
   // Thread-safe: queue new settings for the owning task.
   void request_settings(const core::CameraSettings& settings);
-  // Thread-safe: manual light (independent of flash-on-capture).
-  void set_light(bool on);
+  // Thread-safe: manual light (independent of flash-on-capture). It goes off by itself after
+  // LedGuard::kMaxOn; false when it has to rest before lighting up again.
+  bool set_light(bool on);
   bool light() const { return light_on_; }
+  // Time left before the light goes off by itself, and rest needed before it can go on.
+  core::Millis light_time_left() const;
+  core::Millis light_rest_left() const;
 
  private:
   core::Result<void> start_driver(core::Resolution resolution, uint8_t quality);
   void apply_sensor(const core::CameraSettings& settings);
   void set_led_duty(uint8_t percent);
+  // Every way of lighting the LED goes through these two (led_mutex_ held).
+  bool led_on(uint8_t percent, core::Millis needed);
+  void led_off();
+  bool begin_flash(const core::CameraSettings& settings);
+  void end_flash();
+  void cut_led();  // the time is up
 
   void detect_sensor();
   void apply_framing(const core::CameraSettings& settings);
@@ -60,7 +74,12 @@ class EspCamera final : public core::CameraPort {
   bool driver_started_ = false;
   uint8_t fb_count_ = 2;
   uint8_t sensor_quality_ = 0;  // JPEG quality currently programmed in the sensor
-  bool light_on_ = false;
+
+  mutable std::mutex led_mutex_;  // guards the LED pin, led_guard_ and flashing_
+  core::LedGuard led_guard_;
+  esp_timer_handle_t led_timer_ = nullptr;
+  std::atomic<bool> light_on_{false};
+  bool flashing_ = false;
   uint32_t sequence_ = 0;
   std::string sensor_name_ = "unknown";
   core::Resolution max_resolution_ = core::Resolution::UXGA;

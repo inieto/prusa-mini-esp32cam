@@ -371,7 +371,12 @@ esp_err_t WebServer::handle_api(httpd_req_t* req, std::string_view route) {
     }
     if (route == "light") {
       JsonPtr j(cJSON_ParseWithLength(body->data(), body->size()));
-      d_.camera.set_light(j && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "on")));
+      const bool on = j && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "on"));
+      if (!d_.camera.set_light(on)) {
+        const auto rest_s = (d_.camera.light_rest_left().count() + 999) / 1000;
+        return send_error(req, "409 Conflict",
+                          ("the LED is cooling down, try again in " + std::to_string(rest_s) + " s").c_str());
+      }
       return send_json(req, "200 OK", R"({"ok":true})");
     }
     if (route == "reboot") {
@@ -440,6 +445,8 @@ esp_err_t WebServer::get_status(httpd_req_t* req) {
   cJSON_AddStringToObject(root.get(), "version", d_.version.c_str());
   cJSON_AddNumberToObject(root.get(), "uptime_s", static_cast<double>(now.count() / 1000));
   cJSON_AddBoolToObject(root.get(), "light", d_.camera.light());
+  cJSON_AddNumberToObject(root.get(), "light_left_ms",
+                          static_cast<double>(d_.camera.light_time_left().count()));
 
   cJSON* c = cJSON_AddObjectToObject(root.get(), "connect");
   cJSON_AddStringToObject(c, "state", std::string(core::to_string(s.state)).c_str());
@@ -653,12 +660,6 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   if (header(req, "Content-Type") != "application/octet-stream") {
     return send_error(req, "415 Unsupported Media Type", "send the .bin as application/octet-stream");
   }
-  OtaWriter ota;
-  if (auto r = ota.begin(req->content_len); !r) {
-    return r.error().code == core::Errc::OutOfRange
-               ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
-               : send_error(req, "500 Internal Server Error", "cannot start the update");
-  }
   // Writing flash stalls both cores over and over. Camera DMA and TLS are kept out of it: an
   // update died of an interrupt watchdog while they ran (ADR-0010). Resumes if the update fails.
   struct Pause {
@@ -669,7 +670,14 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   } pause{d_.service};
   // An upload in progress can take its whole timeout; past that, going on beats failing.
   for (int i = 0; i < 400 && !d_.service.paused(); ++i) vTaskDelay(pdMS_TO_TICKS(50));
-  if (!d_.service.paused()) ESP_LOGW(kTag, "update: the camera task is still busy");
+  // Logged either way: a reset during an update leaves little else behind.
+  ESP_LOGI(kTag, "update: %s", d_.service.paused() ? "camera paused" : "the camera task is still busy");
+  OtaWriter ota;
+  if (auto r = ota.begin(req->content_len); !r) {
+    return r.error().code == core::Errc::OutOfRange
+               ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
+               : send_error(req, "500 Internal Server Error", "cannot start the update");
+  }
   constexpr size_t kChunk = 4096;
   static_assert(kChunk >= OtaWriter::kHeaderBytes);
   std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[kChunk]);

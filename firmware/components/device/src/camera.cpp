@@ -78,6 +78,18 @@ core::Result<void> EspCamera::init(const core::CameraSettings& settings) {
       .flags = {},
   };
   ledc_channel_config(&channel);
+  // Its own timer, so the LED goes off on time even if the task that lit it is stuck.
+  const esp_timer_create_args_t cut = {
+      .callback = [](void* self) { static_cast<EspCamera*>(self)->cut_led(); },
+      .arg = this,
+      .dispatch_method = ESP_TIMER_TASK,
+      .name = "led_guard",
+      .skip_unhandled_events = false,
+  };
+  if (esp_timer_create(&cut, &led_timer_) != ESP_OK) {
+    led_timer_ = nullptr;
+    ESP_LOGE(kTag, "no timer to protect the LED: it stays off");
+  }
 
   // Every supported sensor handles UXGA, so start there at most; only once the sensor is known
   // can a larger resolution be requested (or a stored one be clamped after a sensor swap).
@@ -276,11 +288,80 @@ void EspCamera::set_led_duty(uint8_t percent) {
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kLedChannel);
 }
 
-void EspCamera::set_light(bool on) {
+bool EspCamera::led_on(uint8_t percent, core::Millis needed) {
+  const core::Millis now = clock_.now();
+  if (!led_guard_.lit()) {
+    if (!led_timer_ || !led_guard_.turn_on(now, needed)) return false;
+    const int64_t budget_us = led_guard_.budget(now).count() * 1000;
+    if (esp_timer_start_once(led_timer_, static_cast<uint64_t>(budget_us)) != ESP_OK) {
+      led_guard_.turn_off(now);  // never lit without the timer that turns it off
+      return false;
+    }
+  }
+  set_led_duty(percent);
+  return true;
+}
+
+void EspCamera::led_off() {
+  set_led_duty(0);
+  if (led_timer_) esp_timer_stop(led_timer_);  // fails harmlessly if it is not running
+  led_guard_.turn_off(clock_.now());
+}
+
+void EspCamera::cut_led() {
+  {
+    std::lock_guard lock(led_mutex_);
+    // Turned off and on again while this call was waiting for the lock: the new timer rules.
+    if (!led_guard_.lit() || led_guard_.budget(clock_.now()) > core::Millis{0}) return;
+    led_off();
+    light_on_ = false;
+    flashing_ = false;
+  }
+  ESP_LOGW(kTag, "LED turned off after %lld s to keep it from overheating",
+           static_cast<long long>(core::LedGuard::kMaxOn.count() / 1000));
+}
+
+bool EspCamera::set_light(bool on) {
   // Pending settings count: a new intensity applies before the capture task picks it up.
   const uint8_t duty = settings().flash_duty_pct;
-  light_on_ = on;
-  set_led_duty(on ? duty : 0);
+  std::lock_guard lock(led_mutex_);
+  if (on) {
+    if (!led_on(duty, core::LedGuard::kMaxOn)) return false;
+    light_on_ = true;
+  } else {
+    light_on_ = false;
+    if (!flashing_) led_off();
+  }
+  return true;
+}
+
+core::Millis EspCamera::light_time_left() const {
+  std::lock_guard lock(led_mutex_);
+  return light_on_ ? led_guard_.budget(clock_.now()) : core::Millis{0};
+}
+
+core::Millis EspCamera::light_rest_left() const {
+  std::lock_guard lock(led_mutex_);
+  return led_guard_.lit() ? core::Millis{0} : led_guard_.wait(clock_.now());
+}
+
+bool EspCamera::begin_flash(const core::CameraSettings& s) {
+  // Lead time plus what a capture usually takes; the timer cuts a slower one.
+  const core::Millis needed{s.flash_lead_ms + 2'000};
+  std::lock_guard lock(led_mutex_);
+  if (light_on_) return false;  // already lit
+  if (!led_on(s.flash_duty_pct, needed)) {
+    ESP_LOGW(kTag, "no flash in this photo: the LED is resting");
+    return false;
+  }
+  flashing_ = true;
+  return true;
+}
+
+void EspCamera::end_flash() {
+  std::lock_guard lock(led_mutex_);
+  flashing_ = false;
+  if (!light_on_) led_off();  // the light may have been turned on meanwhile
 }
 
 core::Result<core::FrameRef> EspCamera::capture(core::CaptureKind kind) {
@@ -298,9 +379,9 @@ core::Result<core::FrameRef> EspCamera::capture(core::CaptureKind kind) {
   std::optional<core::FrameWriter> writer = pool_->acquire();
   if (!writer) return core::fail(core::Errc::Busy);  // every slot is being read
 
-  const bool flash = s.flash_on_capture && !light_on_ && kind == core::CaptureKind::Snapshot;
+  const bool flash =
+      s.flash_on_capture && kind == core::CaptureKind::Snapshot && begin_flash(s);
   if (flash) {
-    set_led_duty(s.flash_duty_pct);
     vTaskDelay(pdMS_TO_TICKS(s.flash_lead_ms));
   }
   // Snapshots and live frames use different JPEG quality. The register applies from the next
@@ -318,7 +399,7 @@ core::Result<core::FrameRef> EspCamera::capture(core::CaptureKind kind) {
   }
 
   camera_fb_t* fb = esp_camera_fb_get();
-  if (flash) set_led_duty(0);  // always, whatever happened with the capture
+  if (flash) end_flash();  // always, whatever happened with the capture
   if (!fb) return core::fail(core::Errc::Timeout);
 
   const core::ExifInfo exif{.rotation = s.rotation, .model = sensor_name_,

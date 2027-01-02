@@ -3,6 +3,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 
+#include <algorithm>
 #include <cctype>
 
 #include "device/camera.hpp"
@@ -72,8 +73,11 @@ void MqttBridge::task_entry(void* self) { static_cast<MqttBridge*>(self)->run();
 
 void MqttBridge::run() {
   TickType_t last_state = 0;
+  bool light = false;  // as last published
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, kStatePeriod);
+    // The light goes off by itself: wake up then, so Home Assistant does not show it on.
+    const auto left = pdMS_TO_TICKS(d_.camera.light_time_left().count() + 100);
+    ulTaskNotifyTake(pdTRUE, d_.camera.light() ? std::min<TickType_t>(left, kStatePeriod) : kStatePeriod);
     if (restart_pending_.exchange(false)) restart_client();
     if (!connected_) continue;
 
@@ -94,8 +98,9 @@ void MqttBridge::run() {
     }
     frame = {};
     const TickType_t now = xTaskGetTickCount();
-    if (state_pending_.exchange(false) || now - last_state >= kStatePeriod) {
+    if (state_pending_.exchange(false) || d_.camera.light() != light || now - last_state >= kStatePeriod) {
       last_state = now;
+      light = d_.camera.light();
       publish_state();
     }
   }

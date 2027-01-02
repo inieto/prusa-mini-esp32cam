@@ -16,7 +16,13 @@ flash.
   browser). The image streams into the inactive slot with sequential erase; nothing is buffered
   whole.
 - While the image is written the camera driver is stopped and nothing is uploaded (added in 1.2.0):
-  one update on hardware died of an interrupt watchdog with both running. The cause was not proven.
+  one update on hardware died of an interrupt watchdog with both running. Since 1.2.1 the pause
+  comes before anything touches flash.
+- The constants of the camera driver's `cam_hal.c` live in RAM (`components/device/linker.lf`,
+  1.2.1). Three of 7 updates on a test board ended in a watchdog reset. A serial recording of the
+  third, at the moment the new image was being confirmed, shows the driver's interrupt printing a
+  warning whose text is in flash while flash is busy. Any flash write with the camera running can
+  trigger it, so pausing around updates is not enough. The first two were not recorded.
 - Before writing, the image header is checked: ESP32 application, **same project name**. That
   stops flashing e.g. the v1.1.2 firmware, which runs "fine" and could never roll back here.
   `esp_ota_end` verifies the SHA-256 of the whole image.

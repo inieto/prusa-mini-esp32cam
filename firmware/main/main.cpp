@@ -2,6 +2,7 @@
 #include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
+#include <esp_rom_sys.h>
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -128,6 +129,10 @@ extern "C" void app_main() {
   const std::string_view reset_reason = device::last_reset_reason();
   ESP_LOGI(kTag, "PrusaCam byClaude %s, previous reset: %.*s", app->version,
            static_cast<int>(reset_reason.size()), reset_reason.data());
+  // "interrupt watchdog" covers both a panic and the hardware's last resort, which skips the panic
+  // handler and leaves no crash dump. The raw codes of each core tell them apart.
+  ESP_LOGI(kTag, "raw reset codes: cpu0 %d, cpu1 %d", static_cast<int>(esp_rom_get_reset_reason(0)),
+           static_cast<int>(esp_rom_get_reset_reason(1)));
   if (!device::previous_log().empty()) {
     ESP_LOGI(kTag, "%u bytes of log from the previous run kept (System → Before the last reboot)",
              static_cast<unsigned>(device::previous_log().size()));
