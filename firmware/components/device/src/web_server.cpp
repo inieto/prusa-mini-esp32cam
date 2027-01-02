@@ -660,12 +660,6 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   if (header(req, "Content-Type") != "application/octet-stream") {
     return send_error(req, "415 Unsupported Media Type", "send the .bin as application/octet-stream");
   }
-  OtaWriter ota;
-  if (auto r = ota.begin(req->content_len); !r) {
-    return r.error().code == core::Errc::OutOfRange
-               ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
-               : send_error(req, "500 Internal Server Error", "cannot start the update");
-  }
   // Writing flash stalls both cores over and over. Camera DMA and TLS are kept out of it: an
   // update died of an interrupt watchdog while they ran (ADR-0010). Resumes if the update fails.
   struct Pause {
@@ -676,7 +670,14 @@ esp_err_t WebServer::ota_upload(httpd_req_t* req) {
   } pause{d_.service};
   // An upload in progress can take its whole timeout; past that, going on beats failing.
   for (int i = 0; i < 400 && !d_.service.paused(); ++i) vTaskDelay(pdMS_TO_TICKS(50));
-  if (!d_.service.paused()) ESP_LOGW(kTag, "update: the camera task is still busy");
+  // Logged either way: a reset during an update leaves little else behind.
+  ESP_LOGI(kTag, "update: %s", d_.service.paused() ? "camera paused" : "the camera task is still busy");
+  OtaWriter ota;
+  if (auto r = ota.begin(req->content_len); !r) {
+    return r.error().code == core::Errc::OutOfRange
+               ? send_error(req, "400 Bad Request", "file size does not fit a firmware image")
+               : send_error(req, "500 Internal Server Error", "cannot start the update");
+  }
   constexpr size_t kChunk = 4096;
   static_assert(kChunk >= OtaWriter::kHeaderBytes);
   std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[kChunk]);
