@@ -24,7 +24,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ### Pending
 - 48 h soak against PrusaConnect on hardware.
-- Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
+- Hardware validation of SD timelapse, MQTT, GPIO12 factory reset, QXGA and
   OV2640 framing.
 
 ## [1.2.0] - 2027-01-01
