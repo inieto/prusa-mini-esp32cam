@@ -11,7 +11,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   then rests twice as long as it was lit (up to 10 s). The web UI says so, and when it is still
   resting. An LED melted on a board after long use.
 
+### Changed
+- A crash while flash is being written can now leave a crash dump, and the log shows the raw reset
+  codes of both cores.
+
 ### Pending
+- An update over WiFi can end in an interrupt watchdog reset (2 of 6 on a test board, also with
+  1.2.0 receiving it). The camera comes back on its previous version. Cause unknown.
 - 48 h soak against PrusaConnect on hardware.
 - Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
   OV2640 framing.
