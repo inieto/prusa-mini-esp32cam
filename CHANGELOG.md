@@ -22,8 +22,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - The camera could reset while flash was being written, most often around an update: during it, or
   a minute later, which rolled it back to the previous version (3 of 7 on a test board). The camera
   driver's interrupt printed a warning stored in flash while flash was busy; the third reset was
-  recorded over serial, the first two fit. The version that receives an update still matters: 1.2.0 and older can reset while receiving this one. The
-  camera then comes back on its previous version, so just try again.
+  recorded over serial, the first two fit. The version that receives an update still matters:
+  1.2.0 and older can reset while receiving this one. The camera then comes back on its previous
+  version, so just try again.
 
 ### Changed
 - A crash while flash is being written can now leave a crash dump, and the log shows the raw reset
