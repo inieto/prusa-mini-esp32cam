@@ -135,7 +135,7 @@ const FORMS = {
       ['Light and flash', [
         { key: 'flash_duty_pct', label: 'Light intensity', type: 'range', min: 1, max: 100, step: 1,
           unit: '%', live: true,
-          hint: 'For the Light button and the flash on capture. Applies at once (turn the light on to see it).' },
+          hint: 'For the Light button and the flash on capture. Applies at once (turn the light on to see it). To keep the LED from overheating, it stays on 5 seconds at most and then rests up to 10.' },
         { key: 'flash_on_capture', label: 'Flash on capture', type: 'switch' },
         { key: 'flash_lead_ms', label: 'Lead time', type: 'range', min: 0, max: 2000, step: 50,
           unit: 'ms', showIf: (v) => v.flash_on_capture },
@@ -736,6 +736,7 @@ async function renderSystem() {
 
 // ---------- status header ----------
 let lightOn = false;
+let lightTimer = 0;
 let liveOn = false;
 
 // Live view swaps the snapshot for the MJPEG stream (one viewer at a time on the camera).
@@ -768,6 +769,8 @@ async function refreshStatus() {
     }
     if (s.connect.uploads_paused) $('#connect-state').textContent = 'paused (printer idle)';
     lightOn = !!s.light;
+    clearTimeout(lightTimer);  // the camera turns it off by itself: show it when it happens
+    if (lightOn) lightTimer = setTimeout(refreshStatus, s.light_left_ms + 200);
     $('#light-icon').src = lightOn ? 'icons/light-on-icon.svg' : 'icons/light-off-icon.svg';
     const photo = $('#photo');
     if (!liveOn && s.connect.frame_seq !== undefined && photo.dataset.seq !== String(s.connect.frame_seq)) {
@@ -863,7 +866,11 @@ $('#snap-now').addEventListener('click', async (ev) => {
   await action('snapshot', {}, 'Snapshot requested');
   setTimeout(() => { ev.target.disabled = false; refreshStatus(); }, 2500);
 });
-$('#light-toggle').addEventListener('click', async () => { await action('light', { on: !lightOn }); refreshStatus(); });
+$('#light-toggle').addEventListener('click', async () => {
+  await action('light', { on: !lightOn });
+  await refreshStatus();
+  if (lightOn) toast('The light turns off by itself after 5 seconds to protect the LED');
+});
 // Refresh takes a fresh local frame (not uploaded) and shows it as soon as it exists.
 $('#refresh').addEventListener('click', async () => {
   const before = $('#photo').dataset.seq;

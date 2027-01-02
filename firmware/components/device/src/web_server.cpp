@@ -371,7 +371,12 @@ esp_err_t WebServer::handle_api(httpd_req_t* req, std::string_view route) {
     }
     if (route == "light") {
       JsonPtr j(cJSON_ParseWithLength(body->data(), body->size()));
-      d_.camera.set_light(j && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "on")));
+      const bool on = j && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "on"));
+      if (!d_.camera.set_light(on)) {
+        const auto rest_s = (d_.camera.light_rest_left().count() + 999) / 1000;
+        return send_error(req, "409 Conflict",
+                          ("the LED is cooling down, try again in " + std::to_string(rest_s) + " s").c_str());
+      }
       return send_json(req, "200 OK", R"({"ok":true})");
     }
     if (route == "reboot") {
@@ -440,6 +445,8 @@ esp_err_t WebServer::get_status(httpd_req_t* req) {
   cJSON_AddStringToObject(root.get(), "version", d_.version.c_str());
   cJSON_AddNumberToObject(root.get(), "uptime_s", static_cast<double>(now.count() / 1000));
   cJSON_AddBoolToObject(root.get(), "light", d_.camera.light());
+  cJSON_AddNumberToObject(root.get(), "light_left_ms",
+                          static_cast<double>(d_.camera.light_time_left().count()));
 
   cJSON* c = cJSON_AddObjectToObject(root.get(), "connect");
   cJSON_AddStringToObject(c, "state", std::string(core::to_string(s.state)).c_str());

@@ -5,6 +5,7 @@ Usage: python3 tools/mock_server.py [port]
 First load asks to create a user, like a fresh device.
 """
 import json
+import math
 import os
 import re
 import sys
@@ -23,7 +24,7 @@ STARTED = time.time()
 state = {
     "session": None,
     "user": None,  # first run: the UI must create it (set MOCK_USER=1 env to skip)
-    "light": False,
+    "light_on_at": None, "light_rest_until": 0,  # monotonic seconds
     "camera": {
         "resolution": "svga", "jpeg_quality": 12, "rotation": 0, "hmirror": False, "vflip": False,
         "brightness": 0, "contrast": 0, "saturation": 0, "auto_exposure": True, "aec_dsp": True,
@@ -57,6 +58,31 @@ state = {
     "seq": 1,
     "uploads_ok": 42,
 }
+
+
+def light_left():
+    """Milliseconds until the light goes off by itself; 0 when it is off (see core/led_guard.hpp)."""
+    if state["light_on_at"] is None:
+        return 0
+    left = 5 - (time.monotonic() - state["light_on_at"])
+    if left <= 0:
+        state["light_rest_until"] = state["light_on_at"] + 15
+        state["light_on_at"] = None
+        return 0
+    return round(left * 1000)
+
+
+def set_light(on):
+    """Returns the seconds of rest still needed, 0 if it worked."""
+    left, now = light_left(), time.monotonic()
+    if on and not left:
+        if state["light_rest_until"] > now:
+            return state["light_rest_until"] - now
+        state["light_on_at"] = now
+    elif left and not on:
+        state["light_rest_until"] = now + 2 * (now - state["light_on_at"])
+        state["light_on_at"] = None
+    return 0
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -123,7 +149,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "status":
             return self.send_json({
                 "version": "0.1.0-mock", "uptime_s": int(time.time() - STARTED) + 3600,
-                "light": state["light"],
+                "light": light_left() > 0, "light_left_ms": light_left(),
                 "connect": {"state": "online", "interval_s": 30, "last_upload_ago_s": 12,
                             "uploads_ok": state["uploads_ok"], "uploads_failed": 1,
                             "last_error": None, "frame_seq": state["seq"], "frame_age_s": 12},
@@ -209,7 +235,10 @@ class Handler(SimpleHTTPRequestHandler):
             state["uploads_ok"] += 1
             return self.send_json({"ok": True})
         if path == "light" and method == "POST":
-            state["light"] = bool(self.read_json().get("on"))
+            rest = set_light(bool(self.read_json().get("on")))
+            if rest:
+                return self.send_json({"error": "the LED is cooling down, try again in "
+                                       f"{math.ceil(rest)} s"}, HTTPStatus.CONFLICT)
             return self.send_json({"ok": True})
         if path == "sd":
             return self.send_json({"mounted": True, "total_bytes": 31_910_000_000,

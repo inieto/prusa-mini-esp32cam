@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Added
+- LED protection: the white LED stays on 5 seconds at most, for the light and for the flash, and
+  then rests twice as long as it was lit (up to 10 s). The web UI says so, and when it is still
+  resting. An LED melted on a board after long use.
+
 ### Pending
 - 48 h soak against PrusaConnect on hardware.
 - Hardware validation of OTA rollback, SD timelapse, MQTT, GPIO12 factory reset, QXGA and
