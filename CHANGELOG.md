@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Pending
+- 48 h soak against PrusaConnect on hardware.
+- Hardware validation of SD timelapse, MQTT, GPIO12 factory reset, QXGA and
+  OV2640 framing.
+
+## [1.2.1] - 2027-01-01
+
 ### Added
 - LED protection: the white LED stays on 5 seconds at most, for the light and for the flash, and
   then rests twice as long as it was lit (up to 10 s). The web UI says so, and when it is still
@@ -14,18 +21,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ### Fixed
 - The camera could reset while flash was being written, most often around an update: during it, or
   a minute later, which rolled it back to the previous version (3 of 7 on a test board). The camera
-  driver's interrupt printed a warning stored in flash while flash was busy. The version that
-  receives an update still matters: 1.2.0 and older can reset while receiving this one. The
+  driver's interrupt printed a warning stored in flash while flash was busy; the third reset was
+  recorded over serial, the first two fit. The version that receives an update still matters: 1.2.0 and older can reset while receiving this one. The
   camera then comes back on its previous version, so just try again.
 
 ### Changed
 - A crash while flash is being written can now leave a crash dump, and the log shows the raw reset
   codes of both cores.
-
-### Pending
-- 48 h soak against PrusaConnect on hardware.
-- Hardware validation of SD timelapse, MQTT, GPIO12 factory reset, QXGA and
-  OV2640 framing.
 
 ## [1.2.0] - 2027-01-01
 
@@ -198,7 +200,8 @@ PrusaConnect uploads, SD mount verified on hardware).
 - The v1.1.2 *fingerprint* is reproduced: with the same token, PrusaConnect keeps recognising the
   migrated camera.
 
-[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/inieto/prusa-mini-esp32cam/compare/v0.2.0...v1.0.0
